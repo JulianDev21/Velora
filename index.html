@@ -4,7 +4,7 @@ Teclado: WASD, J/K/L/I, Mayús/U/O/P, flechas para filigranas. J2: flechas y tec
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#06112d"><title>Vélora 11 · Fútbol · Edición 02</title>
+<meta name="theme-color" content="#06112d"><title>Vélora 11 · Fútbol · Edición 03</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
@@ -82,7 +82,7 @@ body.tactile #meter,body.tactile #meter2{bottom:1%;font-size:clamp(9px,2.1vh,16p
 <div id="touch" hidden><div id="stick"><div id="knob"></div></div><div id="keys"></div></div>
 <div id="movie" hidden><div id="caption"></div><button id="skip">Saltar ▸</button></div>
 <div id="screen" hidden>
-<header><b>Vélora · Eleven</b><div><button id="padCheck">Mando</button> <button id="audio">♪ Audio</button> <button id="wide">⛶ Ampliar</button></div></header>
+<header><b>Vélora · Eleven</b><div><button id="padCheck">Probar mando</button> <button id="audio">♪ Audio</button> <button id="wide">⛶ Ampliar</button></div></header>
 <div id="main"><div id="left"><div class="eyebrow" id="tag"></div><h1 id="title"></h1><div id="list" role="group" aria-label="Opciones de juego"></div></div><aside id="detail"></aside></div>
 <footer><div><b>✕</b> / Intro · Elegir &nbsp; <b>○</b> / Esc · Atrás</div><div id="status" role="status"></div></footer></div>
 <script type="module">
@@ -394,13 +394,16 @@ function motion(p,type,time,side=1){p.anim=type;p.animT=p.life=time;p.side=side}
 // Controles. Perfil estándar W3C y disposición HID de mandos Sony sin normalizar.
 const taps=new Set(),tapTouch=new Set(),held=new Set(),touchKeys=new Set(),touchVec=V(),pointerMap=new Map();
 const mobile=navigator.maxTouchPoints>0,dev=[mobile?'touch':'kbd','kbd2'],pads=new Map(),keys1=['KeyJ','KeyK','KeyL','KeyI','KeyU','ShiftLeft','KeyP','KeyO'],keys2=['Numpad1','Numpad2','Numpad3','Numpad5','Numpad4','Numpad6','Numpad7','Numpad8'];
-let manual=false,lastPads='',previous=[[],[]],ignore=true,commands=[],stickId=null;
+let manual=false,lastPads='',previous=[[],[]],commands=[],stickId=null;
+let reconnectSlot=-1;
+const activity=new Map(),waitingRelease=new Map();
 const connectedPads=new Map(),padProfiles=new Map(),menuState=new Map(),lostPads=new Map();
 let padFault='',lastInput='touch',lastMouse=null,activePad='',testerBack=null,testPad='',padFeedback='',padFeedbackUntil=0;
 const wantsPad=t=>human(t)&&dev[t]?.startsWith('p');
 function defaults(ids){
- dev[0]=ids[0]||(mobile?'touch':'kbd');
- dev[1]=ids[1]||((ids.length||mobile)?'kbd':'kbd2')
+ let preferred=ids.includes(activePad)?activePad:ids.find(d=>/DualSense|DualShock|Wireless Controller|054c|PS[45]/i.test(pads.get(d)?.id||''))||ids[0];
+ dev[0]=preferred||(mobile?'touch':'kbd');
+ dev[1]=ids.find(d=>d!==preferred)||((ids.length||mobile)?'kbd':'kbd2')
 }
 function notifyPad(e){
  const p=e.gamepad;if(!p)return;
@@ -414,7 +417,7 @@ addEventListener('gamepaddisconnected',notifyPad);
 addEventListener('pageshow',()=>{menuState.clear();scan()});
 addEventListener('focus',()=>{menuState.clear();scan()});
 function padHint(){
- return padFault||'Toca el juego y presiona un botón del mando para conectarlo'
+ return padFault||'Mando automático · Mueve el stick o pulsa ✕'
 }
 function checkPads(){
  let ids=[...pads.keys()];
@@ -430,22 +433,23 @@ function scan(){
   let getter=navigator.getGamepads||navigator.webkitGetGamepads;
   if(!getter)padFault='Abre el juego en Safari desde su enlace HTTPS';
   let list=getter?.call(navigator)||[];
-  for(let i=0;i<list.length;i++){let p=list[i];if(p&&p.connected!==false)found.set('p'+(p.index??i),p)}
+  for(let i=0;i<list.length;i++){let p=list[i];if(p&&p.connected!==false&&p.axes?.length>=2&&p.buttons?.length>=4)found.set('p'+(p.index??i),p)}
   for(let [id,p] of connectedPads){
-   if(p.connected===false){connectedPads.delete(id);continue}
+   if(p.connected===false||!p.axes?.length||!p.buttons?.length){connectedPads.delete(id);continue}
    if(!found.has(id))found.set(id,p)
   }
  }catch(e){padFault='El navegador bloqueó el mando. Abre el enlace directamente en Safari.'}
  let ids=[...found.keys()].sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
  let sig=ids.map(id=>id+':'+found.get(id).id).join('|');
- for(let [id,p] of pads)if(!found.has(id)){
-  menuState.delete(id);
+ for(let [id,p] of pads)if(!found.has(id)||found.get(id).id!==p.id){
+  menuState.delete(id);activity.delete(id);waitingRelease.delete(id);
+  if(dev.indexOf(id)>=0)previous[dev.indexOf(id)]=[];
   let slot=dev.indexOf(id);if(slot>=0)lostPads.set(slot,p.id)
  }
  pads.clear();for(let id of ids)pads.set(id,found.get(id));
  if(sig!==lastPads){
-  lastPads=sig;
-  if(!manual&&!match){defaults(ids);lostPads.clear()}
+  const old=dev.slice();lastPads=sig;
+  if(!manual&&!match&&(mode!=='duo'||view==='home')){defaults(ids);lostPads.clear()}
   else{
    // El índice asignado por Safari puede cambiar tras apagar y encender el mando.
    for(let [t,model] of lostPads){
@@ -453,7 +457,8 @@ function scan(){
     let next=ids.find(id=>!dev.includes(id)&&pads.get(id).id===model);
     if(next){dev[t]=next;lostPads.delete(t)}
    }
-   if(!manual&&match){
+   if(!match&&mode==='duo'&&dev.some((d,t)=>wantsPad(t)&&!pads.has(d))){defaults(ids);lostPads.clear()}
+   if(!manual&&(match||mode==='duo')){
     for(let t=0;t<2;t++)if(human(t)&&!pads.has(dev[t])){
      let next=ids.find(id=>![0,1].some(k=>human(k)&&dev[k]===id));
      if(next){
@@ -463,10 +468,14 @@ function scan(){
     }
    }
   }
-  previous=[[],[]];ignore=true;activePad=pads.has(activePad)?activePad:ids[0]||'';
-  if(match&&(view==='play'||view==='replay')&&dev.some((d,t)=>wantsPad(t)&&!pads.has(d)))pause('Mando desconectado');
-  else if(view==='play'){
-   screen('play');releaseStick();touchKeys.clear();tapTouch.clear();
+  for(let i=0;i<2;i++)if(old[i]!==dev[i])previous[i]=[];
+  activePad=pads.has(activePad)?activePad:(pads.has(dev[0])?dev[0]:ids[0]||'');
+  if(match&&(view==='play'||view==='replay')&&dev.some((d,t)=>wantsPad(t)&&!pads.has(d))){
+   pause('Mando desconectado · Mueve el stick para volver');
+   reconnectSlot=dev.findIndex((d,t)=>wantsPad(t)&&!pads.has(d))
+  }
+  else if(view==='play'&&old.some((d,t)=>human(t)&&dev[t]!==d)){
+   updateInputDisplay();
    if(ids.length)say(ids.map(deviceName).join(' · ')+' conectado',1.7)
   }
   if(view==='pads')assign(!!match,focus);
@@ -539,7 +548,7 @@ function world(v){return cameraRight.clone().multiplyScalar(v.x).addScaledVector
 const controlLabels=['✕','○','□','△','L1','R1','L2','R2','Share','Options','L3','R3','↑','↓','←','→','PS'];
 function menuEvent(d,{a,b},now){
  let st=menuState.get(d)||{dir:-1,next:0,b:[]},dir=-1;
- if(Math.max(Math.abs(a.x),Math.abs(a.y))>(st.dir===-1?.30:.17))
+ if(Math.max(Math.abs(a.x),Math.abs(a.y))>(st.dir===-1?.20:.10))
   dir=Math.abs(a.y)>=Math.abs(a.x)?(a.y>0?0:1):(a.x<0?2:3);
  let edge=i=>b[i]>.42&&!(st.b[i]>.42);
  let key=edge(9)?6:edge(1)?5:edge(0)?4:edge(4)?2:edge(5)?3:-1;
@@ -550,25 +559,70 @@ function menuEvent(d,{a,b},now){
  }
  st.dir=dir;st.b=b.slice();menuState.set(d,st);return key
 }
+// El mando que se mueve asume el control sin pasar por ajustes.
+// Una entrada nueva tiene prioridad sobre otro dispositivo que siga conectado en reposo.
+function newSignal(d,{a,r,b}){
+ const state=activity.get(d)||{moving:false,buttons:[]};
+ const moving=Math.max(a.length(),r.length())>(state.moving?.095:.16);
+ const hit=(moving&&!state.moving)||b.some((v,i)=>v>.32&&!(state.buttons[i]>.32));
+ activity.set(d,{moving,buttons:b.slice()});return hit
+}
+function updateInputDisplay(){
+ if(!dev.some((d,i)=>human(i)&&d==='touch')){
+  releaseStick();touchKeys.clear();tapTouch.clear();pointerMap.clear();
+  document.querySelectorAll('#keys .down').forEach(el=>el.classList.remove('down'))
+ }
+ if(view==='play')screen('play');
+ checkPads()
+}
+function takeControl(d){
+ activePad=d;lastInput='pad';
+ if(view==='pads'||view==='test')return;
+ let slot=0;
+ if(mode==='duo'&&view!=='home'){
+  if(dev.includes(d))return;
+  slot=dev.findIndex(v=>!pads.has(v));
+  if(slot<0||manual&&reconnectSlot<0)return
+ }
+ if(dev[slot]===d)return;
+ if(dev[1-slot]===d)dev[1-slot]=dev[slot];
+ dev[slot]=d;previous[slot]=[];lostPads.delete(slot);
+ if(mode!=='duo')manual=false;
+ if(match){match.charge[slot]=0;match.buffer[slot]=0}
+ updateInputDisplay();
+ if(view==='play')say('J'+(slot+1)+' · '+deviceName(d),1.2)
+}
 function poll(){
  scan();
- let now=performance.now(),event=-1,owner='';
+ let now=performance.now(),event=-1,owner='',resumePad='',inputs=new Map();
  for(let d of pads.keys()){
-  let input=read(d),key=menuEvent(d,input,now);
+  let input=read(d),key=menuEvent(d,input,now);inputs.set(d,input);
+  if(newSignal(d,input)){
+   takeControl(d);
+   if(view==='pause'&&reconnectSlot>=0&&dev[reconnectSlot]===d&&dev.every((v,i)=>!wantsPad(i)||pads.has(v)))resumePad=d
+  }
   if(view==='test'&&d===testPad)displayPad(input);
   if(key<0)continue;
   if((view==='play'||view==='replay')&&!dev.some((v,i)=>human(i)&&v===d))continue;
   if(event<0||key>=4){event=key;owner=d}
  }
+ if(resumePad){
+  resume();event=-1
+ }
  if(event>=0){activePad=owner;lastInput='pad'}
  if(view==='play'){
   if(event===6){pause();return}
   commands=dev.map((d,t)=>{
-   let {a,b,r}=read(d);b[17]=+(r.length()>.55);
+   let {a,b,r}=inputs.get(d)||read(d);b[17]=+(r.length()>.55);
+   // Solo se descartan botones que ya estaban pulsados al abrir el partido.
+   let locked=waitingRelease.get(d);
+   if(locked){
+    for(let i of locked){if(b[i]>.25)b[i]=0;else locked.delete(i)}
+    if(!locked.size)waitingRelease.delete(d)
+   }
    let down=b.map((x,i)=>x>.32&&!(previous[t][i]>.32)),up=b.map((x,i)=>x<=.32&&previous[t][i]>.32);
    previous[t]=b;return {a:world(a),raw:a,r:world(r),b,down,up}
   });
-  if(ignore){for(let c of commands){c.down.fill(false);c.up.fill(false)}ignore=commands.some((c,t)=>human(t)&&c.b.slice(0,4).some(x=>x>.32))}
  }else if(view==='replay'){
   if(event>=4)finishReplay()
  }else if(event>=0){
@@ -616,7 +670,7 @@ function tester(go,i=0){
   info='<h2>'+deviceName(testPad)+'</h2><b id="liveKey">Prueba los botones</b><div id="padReadout"><div class="padwell"><i><u id="ls"></u></i>Izq.</div><div class="padwell"><i><u id="rs"></u></i>Der.</div></div><div id="padBtns">'+[0,1,2,3,4,5,12,13,14,15,6,7].map(k=>'<span data-key="'+k+'">'+controlLabels[k]+'</span>').join('')+'</div><p>Cruceta · seleccionar o cambiar perfil. ○ u Options · volver.</p>'
  }else{
   rows.push(action('Buscar mando',()=>{scan();tester(go)}));
-  info='<h2>Esperando señal</h2><p><b>'+padHint()+'</b></p><p>Conecta el mando por Bluetooth. Abre el enlace del juego en Safari, toca la pantalla y pulsa ✕.</p><p>Si estás en una vista previa, abre la página completa de GitHub Pages.</p>'
+  info='<h2>Esperando señal</h2><p><b>'+padHint()+'</b></p><p>Con el mando enlazado por Bluetooth, mueve el stick. Si aún no hay señal, pulsa ✕ una vez.</p><p>Si estás en una vista previa, abre la página completa de GitHub Pages.</p>'
  }
  rows.push(action('Volver',go));page('test','Señal en directo','Probar mando',rows,info,go,i)
 }
@@ -643,7 +697,15 @@ function stickMove(e){
 }
 $('stick').onpointerdown=e=>{stickId=e.pointerId;e.currentTarget.setPointerCapture(stickId);stickMove(e)};$('stick').onpointermove=stickMove;
 function releaseStick(){touchVec.set(0,0);stickId=null;$('knob').style.transform=''}
-function clearInput(){taps.clear();tapTouch.clear();held.clear();touchKeys.clear();pointerMap.clear();releaseStick();document.querySelectorAll('#keys .down').forEach(b=>b.classList.remove('down'));previous=[[],[]];ignore=true}
+function clearInput(){
+ taps.clear();tapTouch.clear();held.clear();touchKeys.clear();pointerMap.clear();releaseStick();
+ document.querySelectorAll('#keys .down').forEach(b=>b.classList.remove('down'));previous=[[],[]];waitingRelease.clear();
+ for(let d of pads.keys()){
+  let b=read(d).b,buttons=new Set();
+  for(let i of [0,1,2,3,4,7])if(b[i]>.32)buttons.add(i);
+  if(buttons.size)waitingRelease.set(d,buttons)
+ }
+}
 [['✕',65,83,'#7adfff'],['○',87,55,'#ff877c'],['□',43,55,'#ff9dd7'],['△',65,27,'#83ffd0'],['L1',14,75],['R1',88,16],['L2',14,40],['R2',36,15]].forEach(([label,x,y,c],i)=>{
  let b=document.createElement('button');b.textContent=label;b.style.cssText=`left:${x}%;top:${y}%;color:${c||'white'}`;if(i>=4)b.className='mod';
  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);pointerMap.set(e.pointerId,[i,b,e.clientX,e.clientY]);touchKeys.add(i);tapTouch.add(i);b.classList.add('down')};$('keys').append(b)
@@ -667,6 +729,7 @@ $('movie').onwheel=e=>{if(replay)replay.zoom=clamp(replay.zoom+e.deltaY*.018,4,3
 // Menús y selección de equipos
 const action=(label,change)=>({label,change}),option=(label,values,get,set,repaint)=>({label,value:values[get()],change:d=>{set(wrap(get()+d,values.length));repaint(focus)}});
 function screen(v){
+ if(v!=='pause')reconnectSlot=-1;
  view=v;$('screen').hidden=['play','replay'].includes(v);$('movie').hidden=v!=='replay';$('hud').hidden=v!=='play';
  const touch=v==='play'&&dev.some((d,t)=>human(t)&&d==='touch');$('touch').hidden=!touch;document.body.classList.toggle('tactile',touch);
  if(v==='play')$('pitch').focus({preventScroll:true});
@@ -697,6 +760,7 @@ function highlight(scroll){
 }
 function navigate(n){
  tone(n===4?530:300,n===4?900:415,.092,.12);
+ if(view==='pause')reconnectSlot=-1;
  if(n===5){back?.();return}
  if(view==='home'&&(n===2||n===3))n-=2;
  if(n===0||n===1){focus=wrap(focus+(n?1:-1),items.length);highlight(true);return}
@@ -704,10 +768,10 @@ function navigate(n){
  items[focus].change(n===2?-1:1)
 }
 function home(){
- match=null;replay=null;league=cup=null;selected=[];clearInput();manual=false;
+ mode='cpu';match=null;replay=null;league=cup=null;selected=[];clearInput();manual=false;
  lostPads.clear();defaults([...pads.keys()]);
  if(!hero){stadium(true);hero=true;snap=true}
- page('home','Fútbol de clubes   /   Edición 02','VÉLORA<i>11</i>',[...['Partido rápido','Dos jugadores','Copa Vélora','Liga de clubes','Práctica libre'].map((n,i)=>action(n,()=>{mode=['cpu','duo','cup','league','free'][i];setup()})),action('Controles',()=>help(home))],'',()=>{})
+ page('home','Fútbol de clubes   /   Edición 03','VÉLORA<i>11</i>',[...['Partido rápido','Dos jugadores','Copa Vélora','Liga de clubes','Práctica libre'].map((n,i)=>action(n,()=>{mode=['cpu','duo','cup','league','free'][i];setup()})),action('Controles',()=>help(home))],'',()=>{})
 }
 function clubCard(t){
  let c=clubs[cfg.club[t]],[a,b]=kit(t);
@@ -716,7 +780,8 @@ function clubCard(t){
 function versus(){return `<div class="across">${clubCard(0)}<b>VS</b>${clubCard(1)}</div>`}
 const modes={cpu:'Partido rápido',duo:'Dos jugadores',cup:'Copa Vélora',league:'Liga de clubes',free:'Práctica libre'};
 function setup(i=0){
- let rows=[action('Elegir controles',()=>assign(false))],comp=['cup','league'].includes(mode);
+ let rows=[action(mode==='free'?'Entrenar':mode==='league'?'Iniciar liga':mode==='cup'?'Iniciar copa':'Jugar partido',begin)],comp=['cup','league'].includes(mode);
+ if(mode==='duo')rows.push(action('Personalizar controles',()=>assign(false)));
  for(let t=0;t<(comp?1:2);t++){
   let who=t?'Visitante':'Local';
   rows.push(option(who,names,()=>cfg.club[t],v=>{if(v===cfg.club[1-t])cfg.club[1-t]=cfg.club[t];cfg.club[t]=v},setup),
@@ -728,7 +793,7 @@ function setup(i=0){
   rows.push(option(n,a,()=>cfg[k],v=>cfg[k]=v,setup))
  }
  rows.push(action('Volver',home));
- page('config','Preparación  /  01',modes[mode],rows,(comp?'<div class="across">'+clubCard(0)+'<p>'+(mode==='cup'?'16 clubes<br>Eliminación directa<br>Prórroga y penales':'24 clubes<br>23 jornadas<br>Victoria · 3 puntos')+'</p></div>':versus())+`<p><b>${stadiums[cfg.stadium]}</b><br>${surfaces[cfg.surface]} · ${times[cfg.time]} · ${weather[cfg.weather]}</p><small>${mode==='free'?'Ataque libre frente al arquero':'Cámara '+cams[cfg.cam]+' · '+lengths[cfg.len]+' min'}</small>`,home,i)
+ page('config','Preparación',modes[mode],rows,(comp?'<div class="across">'+clubCard(0)+'<p>'+(mode==='cup'?'16 clubes<br>Eliminación directa<br>Prórroga y penales':'24 clubes<br>23 jornadas<br>Victoria · 3 puntos')+'</p></div>':versus())+`<p><b>${stadiums[cfg.stadium]}</b><br>${surfaces[cfg.surface]} · ${times[cfg.time]} · ${weather[cfg.weather]}</p><small>${mode==='free'?'Ataque libre frente al arquero':'Cámara '+cams[cfg.cam]+' · '+lengths[cfg.len]+' min'}</small>`,home,i)
 }
 function assign(inGame=false,i=null){
  const available=[...pads.keys(),'kbd','kbd2','touch'],rows=[];
@@ -742,7 +807,7 @@ function assign(inGame=false,i=null){
  let go=()=>inGame?pause():setup();
  if(i==null)i=valid&&pads.size?rows.length:0;
  rows.push(action(inGame?'Volver al partido':'Comenzar',()=>{if(valid)inGame?resume():begin();else assign(inGame,0)}),action('Probar mando',()=>{testOrigin='pads';tester(()=>assign(inGame))}),action('Ver controles',()=>help(()=>assign(inGame))),action('Atrás',go));
- page('pads','Preparación  /  02','Controles',rows,`<h2>${valid?'Listos para jugar':'Revisa la asignación'}</h2>${[0,1].filter(human).map(t=>'<p><b>J'+(t+1)+'</b> · '+deviceName(dev[t])+'<br>'+({kbd:'WASD · J K L I',kbd2:'Flechas · Num 1 2 3 5',touch:'Palanca y botones en pantalla'}[dev[t]]||'Stick izquierdo · ✕ ○ □ △')+'</p>').join('')}<p>${pads.size?'↑ ↓ para elegir · ‹ › para cambiar · ✕ para confirmar.':'Presiona un botón del mando para conectarlo.'}</p>`,go,i)
+ page('pads','Opciones','Controles',rows,`<h2>${valid?'Listos para jugar':'Revisa la asignación'}</h2>${[0,1].filter(human).map(t=>'<p><b>J'+(t+1)+'</b> · '+deviceName(dev[t])+'<br>'+({kbd:'WASD · J K L I',kbd2:'Flechas · Num 1 2 3 5',touch:'Palanca y botones en pantalla'}[dev[t]]||'Stick izquierdo · ✕ ○ □ △')+'</p>').join('')}<p>${pads.size?'↑ ↓ para elegir · ‹ › para cambiar · ✕ para confirmar.':'Los mandos se detectan automáticamente.'}</p>`,go,i)
 }
 function help(go,i=0){
  let pages=[
@@ -757,6 +822,8 @@ function help(go,i=0){
 // Competiciones, descanso, cambios y resumen
 function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(rand(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function begin(){
+ scan();
+ if(!manual&&mode!=='duo')defaults([...pads.keys()]);
  round=0;opponents=[cfg.club[0],...shuffle(clubs.map(c=>c.i).filter(i=>i!==cfg.club[0]))];
  if(mode==='league')league=clubs.map(c=>({id:c.i,pts:0,gf:0,ga:0,w:0,d:0,l:0}));
  if(mode==='cup')cup=opponents.slice(0,16);
@@ -812,7 +879,12 @@ function pause(reason='',i=0){
  page('pause',reason||stadiums[cfg.stadium],'Pausa',rows,summary(),()=>resume(),i)
 }
 function resume(){
- if(dev.some((d,t)=>human(t)&&d[0]==='p'&&!pads.has(d))){assign(true);return}
+ // Si se retira el mando, Continuar sigue funcionando con los controles locales.
+ for(let t=0;t<2;t++)if(wantsPad(t)&&!pads.has(dev[t])){
+  const alternatives=[...pads.keys(),...(mobile?['touch','kbd']:['kbd','kbd2'])];
+  dev[t]=alternatives.find(k=>!human(1-t)||dev[1-t]!==k);
+  previous[t]=[];lostPads.delete(t);manual=false
+ }
  unlock();clearInput();commands=[];screen(pauseReplay?'replay':'play');pauseReplay=false;snap=true
 }
 function tacticMenu(t,i=0,from=0,to=0){
