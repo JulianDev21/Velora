@@ -1,10 +1,11 @@
 <!doctype html>
 <!-- VÉLORA 11 | Mando: stick izq./cruceta mover, X pase, O centro, cuadrado tiro, triángulo al hueco, R1 correr, L1 cambiar, R2 regate, L2 proteger, stick der. filigranas, Options pausa.
-Teclado: WASD, J/K/L/I, Mayús/U/O/P, flechas para filigranas. J2: flechas y teclado numérico 1/2/3/5, 6/4/8/7. Intro acepta, Esc pausa. -->
+Teclado: WASD, J/K/L/I, Mayús/U/O/P, flechas para filigranas. J2: flechas y teclado numérico 1/2/3/5, 6/4/8/7. Intro acepta, Esc pausa. Mantén para cargar, suelta para pasar o tirar. ✕ / J sin balón acerca al receptor al pase. -->
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#06112d"><title>Vélora 11 · Fútbol · Edición 03</title>
+<meta name="apple-mobile-web-app-capable" content="no"><meta name="apple-mobile-web-app-title" content="Vélora 11">
+<meta name="theme-color" content="#06112d"><title>Vélora 11 · Fútbol · Edición 04</title>
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
@@ -71,13 +72,19 @@ body.tactile #meter,body.tactile #meter2{bottom:1%;font-size:clamp(9px,2.1vh,16p
 #padBtns span{padding:.32em 0;border:1px solid #487aa6;text-align:center;font-weight:900;background:#152e52}
 #padBtns .active{color:#09182d;background:var(--a)}
 @media(max-width:600px){header button{padding:.55em .52em}header b{letter-spacing:.02em}.row{gap:.32em}}
+#browserLink{display:inline-block;background:var(--a);color:var(--dark);font-weight:900;text-decoration:none;padding:.6em .9em;border-radius:4px;margin-top:.4em}
+#power{background:#061730e8;border:1px solid #def4fe85;border-radius:.35em;top:63%;width:clamp(95px,13vw,165px);padding:4px 6px}
+#power small{display:block;font-size:.66em;letter-spacing:.06em;padding-bottom:.35em}
+#power i{height:5px;border-radius:3px}
+#status{line-height:1.25}#status.launch{color:var(--a);cursor:pointer;text-decoration:underline}
+@media(max-width:500px){header button{font-size:10px}.row strong{max-width:64%}}
 </style></head>
 <body>
 <canvas id="pitch" tabindex="-1" aria-label="Campo de juego"></canvas>
 <div id="load">VÉLORA 11 · Preparando el estadio…</div>
 <div id="hud" hidden>
 <div id="score"></div><button id="pause" aria-label="Pausa">Ⅱ</button><div id="note" hidden></div>
-<div id="meter"></div><div id="meter2"></div><canvas id="radar" width="270" height="172"></canvas><div id="power" hidden><i></i></div>
+<div id="meter"></div><div id="meter2"></div><canvas id="radar" width="270" height="172"></canvas><div id="power" hidden><small></small><i></i></div>
 <div id="rotate">Gira el dispositivo para jugar en horizontal</div></div>
 <div id="touch" hidden><div id="stick"><div id="knob"></div></div><div id="keys"></div></div>
 <div id="movie" hidden><div id="caption"></div><button id="skip">Saltar ▸</button></div>
@@ -87,6 +94,18 @@ body.tactile #meter,body.tactile #meter2{bottom:1%;font-size:clamp(9px,2.1vh,16p
 <footer><div><b>✕</b> / Intro · Elegir &nbsp; <b>○</b> / Esc · Atrás</div><div id="status" role="status"></div></footer></div>
 <script type="module">
 const $=id=>document.getElementById(id);
+// Registrar antes de esperar a Three.js para conservar la primera conexión de iOS.
+const fromHome=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+const earlyPads=new Map();
+let acceptDevice=null;
+function rememberDevice(e){
+ const p=e.gamepad;if(!p)return;
+ if(e.type==='gamepadconnected')earlyPads.set('p'+p.index,p);else earlyPads.delete('p'+p.index);
+ if(acceptDevice)acceptDevice(e)
+}
+addEventListener('gamepadconnected',rememberDevice);
+addEventListener('gamepaddisconnected',rememberDevice);
+try{navigator.getGamepads?.()}catch{}
 let T,renderer;
 try{
  T=await import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js');
@@ -101,12 +120,40 @@ const fieldX=52.5,fieldZ=34,post=3.66,R=.195;
 let view='home',mode='cpu',clock=0,focus=0,items=[],back,league=null,cup=null,round=0,opponents=[],match=null,teams=[],players=[],ball,selected=[],stats=[],score=[],phase=0,elapsed=0,extra=0,loss=0,dead=null,adv=null,offside=[],pen=null,duel=null,rec=[],replay=null,notice=0,stamp=0;
 const human=t=>t===0||mode==='duo',dir=t=>(t? -1:1)*(phase%2?-1:1),live=t=>players.filter(p=>p.t===t&&!p.red),gk=t=>live(t).find(p=>p.slot===0),outfield=t=>live(t).filter(p=>p.slot!==0),goal=t=>V(dir(t)*fieldX,0);
 const times=['Día','Atardecer','Noche'],weather=['Despejado','Lluvia','Niebla'],surfaces=['Césped natural','Sintético','Tierra','Césped mojado','Nieve'],cams=['TV','Lateral','Tras la portería','Dinámica'],levels=['Iniciación','Amateur','Profesional','Élite'],lengths=[3,5,10,90],forms=['4-4-2','4-3-3','3-5-2','4-2-3-1','5-3-2'],stadiums=['Órbita del Viento','Fortín Zafiral','Cúpula Nébrix','Terrazas de Luria','Estela del Sur','Anillo de Arven','Dársena Índigo','Coloso de Orvia'];
-const cfg={club:[0,1],kit:[0,0],form:[1,0],stadium:0,surface:0,time:0,weather:0,cam:0,level:1,len:0};
+const cfg={club:[0,1],kit:[0,0],form:[1,1],stadium:0,surface:0,time:0,weather:0,cam:0,level:1,len:0};
 const tactics=[{press:1,line:1},{press:1,line:1}];
-// Datos de clubes y plantillas reproducibles
-const names='Veyran FC|Solvanta|Nébrix Unido|Atlético Zoriel|Ocrel Mar|Unión Bravia|Ferro Lúmino|Kairon Norte|Dársena Aural|Brumavia|Cobaltria|Rayo Terván|Puerto Iral|Alto Drevio|Círculo Narel|Senda Virel|Real Ondria|Montelux|Deportivo Orvia|Cumbre Niva|Torres de Alyr|Vértice Doral|Estrella Sair|Lanza Umbría'.split('|');
-const short='VEY SOL NBX ZOR OCR BRV LUM KAI AUR BRM CBL TER IRA DRV NAR VIR OND LUX ORV NIV ALY DOR SAI UMB'.split(' ');
-const colors='03d8ef/082253 ff4939/fff4d2 8847ff/f5eaff ffd526/151b38 0c9292/ffe2aa d1276e/300f3b 1657df/ffffff fff1dc/b13a1d 52e77d/102938 303568/b5adff 0849b0/ffc818 f59319/171f39 177f46/ffffff 891d39/efc372 d8fb4e/273d53 1f2330/f9bd52 8be2ff/732763 ededf3/174f9f c91d2e/13142b 7d40be/fbadff 067168/ffd065 ff8147/35275b cff5ff/076875 493262/d7ff37'.split(' ');
+// Nombres y posiciones de referencia: ESPN, plantillas de ligas de Europa 2025-26
+// y de América 2026. Selección de 18 por club. Atributos y diseños del juego.
+// Los futbolistas del campo son modelos genéricos, sin retratos ni insignias oficiales.
+const squads=[
+["Real Madrid","RMA","f7f9ff/303965",87,[["Thibaut Courtois","Courtois",1,0],["Trent Alexander-Arnold","Alexander-Arnold",12,1],["Álvaro Carreras","Carreras",18,1],["Dean Huijsen","Huijsen",24,1],["Raúl Asencio","Asencio",17,1],["Federico Valverde","Valverde",8,2],["Jude Bellingham","Bellingham",5,2],["Arda Güler","Güler",15,2],["Kylian Mbappé","Mbappé",10,3],["Vinícius Júnior","Vinícius Jr.",7,3],["Rodrygo","Rodrygo",11,3],["Andriy Lunin","Lunin",13,0],["Antonio Rüdiger","Rüdiger",22,1],["Éder Militão","Militão",3,1],["Aurélien Tchouaméni","Tchouaméni",14,2],["Brahim Díaz","Díaz",21,2],["Gonzalo García","García",16,3],["Franco Mastantuono","Mastantuono",30,3]]],
+["Barcelona","BAR","a01848/1b47a0",87,[["Joan García","J. García",13,0],["Eric García","E. García",24,1],["Pau Cubarsí","Cubarsí",5,1],["Jules Koundé","Koundé",23,1],["Gerard Martín","Martín",18,1],["Dani Olmo","Olmo",20,2],["Pedri","Pedri",8,2],["Fermín López","López",16,2],["Lamine Yamal","Lamine Yamal",10,3],["Robert Lewandowski","Lewandowski",9,3],["Raphinha","Raphinha",11,3],["Wojciech Szczesny","Szczesny",25,0],["Alejandro Balde","Balde",3,1],["Ronald Araujo","Araujo",4,1],["Frenkie de Jong","de Jong",21,2],["Marc Bernal","Bernal",22,2],["Ferran Torres","Torres",7,3],["Marcus Rashford","Rashford",14,3]]],
+["Atlético de Madrid","ATM","d92b38/ffffff",83,[["Jan Oblak","Oblak",13,0],["Dávid Hancko","Hancko",17,1],["Matteo Ruggeri","Ruggeri",3,1],["Robin Le Normand","Le Normand",24,1],["Nahuel Molina","Molina",16,1],["Koke","Koke",6,2],["Marcos Llorente","Llorente",14,2],["Álex Baena","Baena",10,2],["Julián Álvarez","Álvarez",19,3],["Antoine Griezmann","Griezmann",7,3],["Alexander Sørloth","Sørloth",9,3],["Juan Musso","Musso",1,0],["Marc Pubill","Pubill",18,1],["Clément Lenglet","Lenglet",15,1],["Thiago Almada","Almada",11,2],["Pablo Barrios","Barrios",8,2],["Giuliano Simeone","Simeone",20,3],["Nico González","González",23,3]]],
+["Manchester City","MCI","72c9ff/122644",86,[["Gianluigi Donnarumma","Donnarumma",25,0],["Marc Guéhi","Guéhi",15,1],["Nico O'Reilly","O'Reilly",33,1],["Rúben Dias","Dias",3,1],["Josko Gvardiol","Gvardiol",24,1],["Phil Foden","Foden",47,2],["Bernardo Silva","Silva",20,2],["Matheus Nunes","Nunes",27,2],["Erling Haaland","Haaland",9,3],["Antoine Semenyo","Semenyo",42,3],["Jérémy Doku","Doku",11,3],["James Trafford","Trafford",1,0],["Abdukodir Khusanov","Khusanov",45,1],["Rayan Aït-Nouri","Aït-Nouri",21,1],["Rayan Cherki","Cherki",10,2],["Tijjani Reijnders","Reijnders",4,2],["Omar Marmoush","Marmoush",7,3],["Sávio","Sávio",26,3]]],
+["Liverpool","LIV","c9142d/ffdb7e",85,[["Alisson Becker","Becker",1,0],["Virgil van Dijk","van Dijk",4,1],["Ibrahima Konaté","Konaté",5,1],["Milos Kerkez","Kerkez",6,1],["Andy Robertson","Robertson",26,1],["Dominik Szoboszlai","Szoboszlai",8,2],["Ryan Gravenberch","Gravenberch",38,2],["Alexis Mac Allister","Mac Allister",10,2],["Mohamed Salah","Salah",11,3],["Cody Gakpo","Gakpo",18,3],["Hugo Ekitike","Ekitike",22,3],["Giorgi Mamardashvili","Mamardashvili",25,0],["Jeremie Frimpong","Frimpong",30,1],["Joe Gomez","Gomez",2,1],["Florian Wirtz","Wirtz",7,2],["Curtis Jones","Jones",17,2],["Federico Chiesa","Chiesa",14,3],["Alexander Isak","Isak",9,3]]],
+["Arsenal","ARS","f12237/ffffff",85,[["David Raya","Raya",1,0],["Gabriel Magalhães","Magalhães",6,1],["Jurriën Timber","Timber",12,1],["William Saliba","Saliba",2,1],["Riccardo Calafiori","Calafiori",33,1],["Declan Rice","Rice",41,2],["Martín Zubimendi","Zubimendi",36,2],["Eberechi Eze","Eze",10,2],["Viktor Gyökeres","Gyökeres",14,3],["Bukayo Saka","Saka",7,3],["Leandro Trossard","Trossard",19,3],["Kepa Arrizabalaga","Arrizabalaga",13,0],["Piero Hincapié","Hincapié",5,1],["Cristhian Mosquera","Mosquera",3,1],["Martin Ødegaard","Ødegaard",8,2],["Mikel Merino","Merino",23,2],["Noni Madueke","Madueke",20,3],["Gabriel Martinelli","Martinelli",11,3]]],
+["Chelsea","CHE","214ed4/edf7ff",83,[["Robert Sánchez","Sánchez",1,0],["Marc Cucurella","Cucurella",3,1],["Trevoh Chalobah","Chalobah",23,1],["Malo Gusto","Gusto",27,1],["Reece James","James",24,1],["Enzo Fernández","Fernández",8,2],["Moisés Caicedo","Caicedo",25,2],["Cole Palmer","Palmer",10,2],["João Pedro","João Pedro",20,3],["Pedro Neto","Neto",7,3],["Alejandro Garnacho","Garnacho",49,3],["Filip Jørgensen","Jørgensen",12,0],["Wesley Fofana","Fofana",29,1],["Jorrel Hato","Hato",21,1],["Andrey Santos","Santos",17,2],["Romeo Lavia","Lavia",45,2],["Liam Delap","Delap",9,3],["Estêvão","Estêvão",41,3]]],
+["Manchester United","MUN","e02836/161b27",81,[["Senne Lammens","Lammens",31,0],["Diogo Dalot","Dalot",2,1],["Patrick Dorgu","Dorgu",13,1],["Leny Yoro","Yoro",15,1],["Harry Maguire","Maguire",5,1],["Bruno Fernandes","B. Fernandes",8,2],["Casemiro","Casemiro",18,2],["Luke Shaw","Shaw",23,2],["Bryan Mbeumo","Mbeumo",19,3],["Matheus Cunha","Cunha",10,3],["Amad Diallo","Diallo",16,3],["Altay Bayindir","Bayindir",1,0],["Lisandro Martínez","Martínez",6,1],["Noussair Mazraoui","Mazraoui",3,1],["Kobbie Mainoo","Mainoo",37,2],["Mason Mount","Mount",7,2],["Benjamin Sesko","Sesko",30,3],["Joshua Zirkzee","Zirkzee",11,3]]],
+["Paris Saint-Germain","PSG","11285c/f43751",87,[["Lucas Chevalier","Chevalier",30,0],["Illia Zabarnyi","Zabarnyi",6,1],["Lucas Hernández","Hernández",21,1],["Nuno Mendes","Mendes",25,1],["Willian Pacho","Pacho",51,1],["Warren Zaïre-Emery","Zaïre-Emery",33,2],["Vitinha","Vitinha",17,2],["Senny Mayulu","Mayulu",24,2],["Ousmane Dembélé","Dembélé",10,3],["Bradley Barcola","Barcola",29,3],["Khvicha Kvaratskhelia","Kvaratskhelia",7,3],["Matvei Safonov","Safonov",39,0],["Lucas Beraldo","Beraldo",4,1],["Achraf Hakimi","Hakimi",2,1],["Lee Kang-In","Kang-In",19,2],["João Neves","Neves",87,2],["Désiré Doué","Doué",14,3],["Gonçalo Ramos","Ramos",9,3]]],
+["Bayern Múnich","BAY","cf163b/ffffff",86,[["Manuel Neuer","Neuer",1,0],["Jonathan Tah","Tah",4,1],["Josip Stanisic","Stanisic",44,1],["Dayot Upamecano","Upamecano",2,1],["Kim Min-Jae","Min-Jae",3,1],["Michael Olise","Olise",17,2],["Leon Goretzka","Goretzka",8,2],["Konrad Laimer","Laimer",27,2],["Harry Kane","Kane",9,3],["Luis Díaz","Díaz",14,3],["Serge Gnabry","Gnabry",7,3],["Jonas Urbig","Urbig",40,0],["Raphaël Guerreiro","Guerreiro",22,1],["Hiroki Ito","Ito",21,1],["Joshua Kimmich","Kimmich",6,2],["Lennart Karl","Karl",42,2],["Nicolas Jackson","Jackson",11,3],["Wisdom Mike","Mike",36,3]]],
+["Borussia Dortmund","BVB","ffdc16/1f2127",82,[["Gregor Kobel","Kobel",1,0],["Julian Ryerson","Ryerson",26,1],["Waldemar Anton","Anton",3,1],["Nico Schlotterbeck","Schlotterbeck",4,1],["Daniel Svensson","Svensson",24,1],["Jobe Bellingham","Bellingham",7,2],["Julian Brandt","Brandt",10,2],["Felix Nmecha","Nmecha",8,2],["Serhou Guirassy","Guirassy",9,3],["Maximilian Beier","Beier",14,3],["Karim Adeyemi","Adeyemi",27,3],["Silas Ostrzinski","Ostrzinski",31,0],["Ramy Bensebaini","Bensebaini",5,1],["Yan Couto","Couto",2,1],["Marcel Sabitzer","Sabitzer",20,2],["Carney Chukwuemeka","Chukwuemeka",17,2],["Fábio Silva","Silva",21,3],["Samuele Inácio","Inácio",40,3]]],
+["Inter de Milán","INT","1761c9/0c1423",84,[["Yann Sommer","Sommer",1,0],["Federico Dimarco","Dimarco",32,1],["Manuel Akanji","Akanji",25,1],["Alessandro Bastoni","Bastoni",95,1],["Carlos Augusto","Augusto",30,1],["Nicolò Barella","Barella",23,2],["Piotr Zielinski","Zielinski",7,2],["Hakan Çalhanoglu","Çalhanoglu",20,2],["Lautaro Martínez","L. Martínez",10,3],["Marcus Thuram","Thuram",9,3],["Pio Esposito","Esposito",94,3],["Josep Martínez","J. Martínez",13,0],["Yann Bisseck","Bisseck",31,1],["Denzel Dumfries","Dumfries",2,1],["Petar Sucic","Sucic",8,2],["Henrikh Mkhitaryan","Mkhitaryan",22,2],["Ange-Yoan Bonny","Bonny",14,3],["Luis Henrique","Luis Henrique",11,3]]],
+["AC Milan","MIL","ca2331/151721",81,[["Mike Maignan","Maignan",16,0],["Strahinja Pavlovic","Pavlovic",31,1],["Fikayo Tomori","Tomori",23,1],["Davide Bartesaghi","Bartesaghi",33,1],["Matteo Gabbia","Gabbia",46,1],["Luka Modric","Modric",14,2],["Adrien Rabiot","Rabiot",12,2],["Youssouf Fofana","Fofana",19,2],["Alexis Saelemaekers","Saelemaekers",56,3],["Rafael Leão","Leão",10,3],["Christopher Nkunku","Nkunku",18,3],["Pietro Terracciano","Terracciano",1,0],["Koni De Winter","De Winter",5,1],["Zachary Athekame","Athekame",24,1],["Christian Pulisic","Pulisic",11,2],["Samuele Ricci","Ricci",4,2],["Santiago Gimenez","Gimenez",7,3],["Niclas Füllkrug","Füllkrug",9,3]]],
+["Juventus","JUV","f9f9ff/171920",82,[["Michele Di Gregorio","Di Gregorio",16,0],["Pierre Kalulu","Kalulu",15,1],["Andrea Cambiaso","Cambiaso",27,1],["Lloyd Kelly","Kelly",6,1],["Bremer","Bremer",3,1],["Weston McKennie","McKennie",22,2],["Manuel Locatelli","Locatelli",5,2],["Khéphren Thuram","Thuram",19,2],["Kenan Yildiz","Yildiz",10,3],["Francisco Conceição","Conceição",7,3],["Jonathan David","David",30,3],["Mattia Perin","Perin",1,0],["Federico Gatti","Gatti",4,1],["Emil Holm","Holm",2,1],["Teun Koopmeiners","Koopmeiners",8,2],["Fabio Miretti","Miretti",21,2],["Dusan Vlahovic","Vlahovic",9,3],["Loïs Openda","Openda",20,3]]],
+["Napoli","NAP","17baf5/ffffff",81,[["Vanja Milinkovic-Savic","Milinkovic-Savic",32,0],["Alessandro Buongiorno","Buongiorno",4,1],["Leonardo Spinazzola","Spinazzola",37,1],["Giovanni Di Lorenzo","Di Lorenzo",22,1],["Amir Rrahmani","Rrahmani",13,1],["Scott McTominay","McTominay",8,2],["Kevin De Bruyne","De Bruyne",11,2],["Stanislav Lobotka","Lobotka",68,2],["Rasmus Højlund","Højlund",19,3],["Matteo Politano","Politano",21,3],["Giovane","Giovane",23,3],["Alex Meret","Meret",1,0],["Sam Beukema","Beukema",31,1],["Miguel Gutiérrez","Gutiérrez",3,1],["Eljif Elmas","Elmas",20,2],["Frank Anguissa","Anguissa",99,2],["David Neres","Neres",7,3],["Alisson Santos","Santos",27,3]]],
+["Boca Juniors","BOC","183a77/ffcf2d",78,[["Agustín Marchesín","Marchesín",1,0],["Leandro Lozano","Lozano",17,1],["Lautaro Di Lollo","Di Lollo",2,1],["Facundo Herrera","Herrera",42,1],["Lautaro Blanco","Blanco",3,1],["Camilo Rey","Rey",38,2],["Leandro Paredes","Paredes",5,2],["Tomás Aranda","Aranda",36,2],["Miguel Merentiel","Merentiel",16,3],["Sebastián Villa","Villa",22,3],["Enner Valencia","Valencia",13,3],["Álvaro Montero","Montero",31,0],["Matías Satas","Satas",46,1],["Ayrton Costa","Costa",32,1],["Tomás Belmonte","Belmonte",8,2],["Santiago Ascacibar","Ascacibar",25,2],["Leonel Flores","Flores",44,3],["Adam Bareiro","Bareiro",28,3]]],
+["River Plate","RIV","f7fbff/e12639",79,[["Santiago Beltrán","Beltrán",41,0],["Gonzalo Montiel","Montiel",29,1],["Marcos Acuña","Acuña",21,1],["Nicolás Otamendi","Otamendi",30,1],["Lautaruo Rivero","Rivero",13,1],["Thiago Almada","Almada",23,2],["Tomás Galván","Galván",26,2],["Aníbal Moreno","Moreno",6,2],["Ángel Correa","Correa",10,3],["Tobías Andrada","Andrada",50,3],["Sebastián Driussi","Driussi",9,3],["Franco Jaroszewicz","Jaroszewicz",42,0],["Francisco Ortega","Ortega",3,1],["Giovanni González","González",20,1],["Santiago Espíndola","Espíndola",27,2],["Lucas Silva","Silva",44,2],["Agustín Ruberto","Ruberto",32,3],["Rafael Borré","Borré",19,3]]],
+["Flamengo","FLA","d62830/171d29",81,[["Agustín Rossi","Rossi",1,0],["Léo Ortiz","Ortiz",3,1],["Guillermo Varela","Varela",2,1],["Léo Pereira","Pereira",4,1],["Alex Sandro","Alex Sandro",26,1],["Samuel Lino","Lino",16,2],["Jorge Carrascal","Carrascal",15,2],["Jorginho","Jorginho",21,2],["Pedro","Pedro",9,3],["Gonzalo Plata","Plata",19,3],["Bruno Henrique","Bruno Henrique",27,3],["Andrew","Andrew",42,0],["Ayrton Lucas","Ayrton Lucas",6,1],["Emerson Royal","Royal",22,1],["Giorgian de Arrascaeta","de Arrascaeta",10,2],["Lucas Paquetá","Paquetá",20,2],["Luiz Araújo","Araújo",7,3],["Joaquin Freitas","Freitas",30,3]]],
+["Palmeiras","PAL","0b8053/e1fffb",81,[["Carlos Miguel","Carlos Miguel",1,0],["Gustavo Gómez","Gómez",15,1],["Murilo","Murilo",26,1],["Agustín Giay","Giay",4,1],["Khellven","Khellven",12,1],["Andreas Pereira","Pereira",8,2],["Marlon Freitas","Freitas",17,2],["Maurício","Maurício",18,2],["José Manuel López","López",42,3],["Ramón Sosa","Sosa",19,3],["Vitor Roque","Roque",9,3],["Marcelo Lomba","Marcelo Lomba",14,0],["Arthur Gabriel","Arthur Gabriel",56,1],["Joaquín Piquerez","Piquerez",22,1],["Jhon Arias","Arias",11,2],["Lucas Evangelista","Evangelista",30,2],["Paulinho","Paulinho",10,3],["Heittor","Heittor",39,3]]],
+["Inter Miami","MIA","f997bd/292632",78,[["Dayne St. Clair","Clair",97,0],["Micael","Micael",31,1],["Ian Fray","Fray",17,1],["Gonzalo Luján","Luján",2,1],["Sergio Reguilón","Reguilón",3,1],["Rodrigo De Paul","De Paul",7,2],["Telasco Segovia","Segovia",8,2],["Yannick Bright","Bright",42,2],["Lionel Messi","Messi",10,3],["Luis Suárez","Suárez",9,3],["Germán Berterame","Berterame",19,3],["Rocco Ríos Novo","Ríos Novo",34,0],["Facundo Mura","Mura",4,1],["Maximiliano Falcón","Falcón",37,1],["Casemiro","Casemiro",5,2],["David Ayala","Ayala",22,2],["Mateo Silvetti","Silvetti",24,3],["Dániel Pintér","Pintér",56,3]]],
+["América de Cali","AME","e51d2a/ffffff",75,[["Jean","Jean",1,0],["Omar Bertel","Bertel",30,1],["Mateo Castillo Márquez","Márquez",13,1],["Cristian Tovar","Tovar",24,1],["Marlon Torres","Torres",2,1],["Yeison Guzmán","Guzmán",10,2],["Rafael Carrascal","Carrascal",15,2],["Josen Escobar","Escobar",5,2],["Tomás Ángel","Ángel",21,3],["Jhon Palacios","Palacios",19,3],["Luis Quiñones","Quiñones",23,3],["Juan Pablo Montoya","Montoya",12,0],["Dany Rosero","Rosero",3,1],["Nicolás Hernández","Hernández",22,1],["Yani Quintero","Quintero",18,2],["José Cavadía","Cavadía",6,2],["Jan Lucumí","Lucumí",17,3],["Jhon Murillo","Murillo",7,3]]],
+["Atlético Nacional","NAL","1aa468/ffffff",77,[["Franco Armani","Armani",34,0],["Andres Román","Román",6,1],["William Tesillo","Tesillo",16,1],["Milton Casco","Casco",20,1],["César Haydar","Haydar",4,1],["Edwin Cardona","Cardona",10,2],["Jorman Campuzano","Campuzano",21,2],["James Rodríguez","J. Rodríguez",23,2],["Alfredo Morelos","Morelos",9,3],["Andrés Sarmiento","Sarmiento",29,3],["Juan Manuel Rengifo","Rengifo",19,3],["Luis Marquinez","Marquinez",25,0],["Neider Parra","Parra",3,1],["Andrés Marín","Marín",26,1],["Mateus Uribe","Uribe",8,2],["Juan Zapata","Zapata",80,2],["Marlos Moreno","Moreno",7,3],["Nicolás Rodríguez","N. Rodríguez",13,3]]],
+["Millonarios","MFC","1652cb/fbfaff",75,[["Javier Burrai","Burrai",1,0],["Sebastián Valencia","Valencia",22,1],["Andres Llinas","Llinas",26,1],["Sergio Mosquera","S. Mosquera",6,1],["Jorge Arias","Arias",17,1],["Rodrigo Urena","Urena",18,2],["Mateo García","García",19,2],["Francisco Chaverra","Chaverra",13,2],["Leonardo Castro","Castro",23,3],["Rodrigo Contreras","Contreras",27,3],["Andrey Estupiñán","Estupiñán",11,3],["Jhostin Orley Diaz Romaña","Diaz Romaña",31,0],["Danovis Banguero","Banguero",20,1],["Jaine Barreiro","Barreiro",4,1],["David Silva","Silva",14,2],["Sebastián Del Castillo","Del Castillo",30,2],["Daniel Ruíz","Ruíz",10,3],["Sebastián Mosquera","S. Mosquera",35,3]]],
+["Junior","JUN","f23842/ffffff",76,[["Mauro Silveira","Silveira",1,0],["Jeison Suárez","Suárez",26,1],["Jermein Peña","Peña",98,1],["Edwin Herrera","Herrera",3,1],["Jean Carlos Pestaña","Pestaña",24,1],["Juan David Rios","Rios",14,2],["Jesús Rivas","Rivas",22,2],["Daniel Rivera","Rivera",5,2],["Luis Muriel","Muriel",10,3],["Guillermo Paiva","Paiva",9,3],["Cristian Barrios","Barrios",77,3],["Jefersson Martínez","Martínez",30,0],["Daniel Socarras","Socarras",34,1],["Pablo Ortíz","Ortíz",23,1],["Fabián Ángel","Ángel",80,2],["Yimmi Chará","Chará",8,2],["Brayan Castrillón","Castrillón",88,3],["Joel Canchimbo","Canchimbo",21,3]]],
+["Deportivo Pereira","PER","f9cb23/c82d31",73,[["Yimy Gómez","Gómez",1,0],["Jordy Monroy","Monroy",20,1],["Walmer Pacheco","Pacheco",21,1],["Carlos Cruz","Cruz",2,1],["Fabio Delgado","Delgado",25,1],["Jorge Bermúdez","Bermúdez",5,2],["Sebastian Acosta","Acosta",10,2],["Miguel Aguirre","Aguirre",19,2],["Jhon Largacha","Largacha",11,3],["Yuber Quiñones","Quiñones",13,3],["Marco Pérez","Pérez",18,3],["Jorge Martínez","Martínez",12,0],["Eber Moreno","E. Moreno",16,1],["Danilo Ortiz","Ortiz",6,1],["Ederson Moreno","E. Moreno",14,2],["Luis Moreno","L. Moreno",37,2],["Nicolás Rengifo","Rengifo",3,3],["Anderson Plata","Plata",7,3]]],
+["Santa Fe","SFE","e31b34/f5f8ff",75,[["Andrés Mosquera","Mosquera",1,0],["Emanuel Olivera","Olivera",18,1],["Helibelton Palacios","Palacios",13,1],["Victor Moreno","Moreno",3,1],["Christian Mafla","Mafla",32,1],["Daniel Torres","D. Torres",16,2],["Alexis Zapata","Zapata",10,2],["Emerson Rodríguez","Rodríguez",25,2],["Hugo Rodallega","Rodallega",11,3],["Franco Fagúndez","Fagúndez",9,3],["Nahuel Bustos","Bustos",19,3],["Weibmar Asprilla","Asprilla",12,0],["Iván Scarpeta","Scarpeta",15,1],["Mateo Puerta","Puerta",4,1],["Ewil Murillo","Murillo",21,2],["Marlon Balanta","Balanta",34,2],["Omar Fernández","Fernández",8,3],["Johan Torres","J. Torres",7,3]]]
+];
+const names=squads.map(c=>c[0]),short=squads.map(c=>c[1]),colors=squads.map(c=>c[2]),rounds=names.length-1;
 function crest(i,a,b){
  const c=canvas(128,144),x=c.getContext('2d');
  x.beginPath();x.moveTo(64,4);x.lineTo(120,16);x.lineTo(116,78);
@@ -119,15 +166,20 @@ function crest(i,a,b){
 }
 const clubs=names.map((name,i)=>{
  let [a,b]=colors[i].split('/').map(c=>'#'+c);
- return {i,name,code:short[i],badge:crest(i,a,b),kits:[[a,b],[i%2?'#122948':'#fff5de',a]],strength:68+(17*i+11)%17}
+ return {i,name,code:short[i],badge:crest(i,a,b),kits:[[a,b],[new T.Color(a).getHSL({}).l>.64?'#182746':'#fff7e6',a]],strength:squads[i][3]}
 });
 function roster(id,t){
  let seed=id*731+447,roll=n=>{seed=seed*16807%2147483647;return Math.floor(seed/2147483647*n)};
- const a='Aro Evi Tor Nez Ori Jae Vir Sao Zil Ivo Rae Dyr Lio Axi Vek Azu Isa Nio Kyro Enu'.split(' '),b='ven rix lon mir del fio syn zel ran vian niel vor tum xel rio dav lek sil'.split(' '),c='Tal Zer Mer Hal Vai Bri Nel Yor Fir Dre Zin Vel Lom Cer Tel Kos Aru Del Varn Ril Fal Kaz Nar'.split(' ');
- return seq(18,i=>{
-  let role=i===0||i===11?0:i<=4||i===12||i===13?1:i<=8||i===14||i===15?2:3;
+ const pool=squads[id][4].slice(),line=shape(t),order=[];
+ // Cada formación asigna primero los puestos naturales.
+ for(let i=0;i<11;i++){
+  let r=['POR','DEF','MED','DEL'].indexOf(line[i][2]),j=pool.findIndex(a=>a[3]===r);
+  if(j<0)j=pool.findIndex(a=>a[3]!==0);order.push(pool.splice(j,1)[0])
+ }
+ order.push(...pool);
+ return order.map(([name,label,num,role],i)=>{
   let stat=k=>clamp(clubs[id].strength+roll(21)-11+(role===k?8:0)-(i>10?4:0),44,97);
-  return {t,num:i+1,name:a[roll(a.length)]+b[roll(b.length)]+' '+c[(i+id*3)%c.length]+b[roll(b.length)],role,slot:i<11?i:-1,speed:stat(3),shot:stat(3),pass:stat(2),def:stat(1),drib:stat(2),body:stat(1),keep:role===0?stat(0):20+roll(17),skin:roll(5),hair:roll(4),pos:V(),vel:V(),face:V(dir(t),0),energy:1,red:false,yellow:0,used:false,cd:0,stun:0,anim:'',animT:0,life:0,touch:0,safe:0,shield:0,run:0,goals:0,saves:0,passes:0,rating:6,decision:0,burst:V(),jump:0}
+  return {t,num,name,label,role,slot:i<11?i:-1,speed:stat(3),shot:stat(3),pass:stat(2),def:stat(1),drib:stat(2),body:stat(1),keep:role===0?stat(0):20+roll(17),skin:roll(5),hair:roll(4),pos:V(),vel:V(),face:V(dir(t),0),energy:1,red:false,yellow:0,used:false,cd:0,stun:0,anim:'',animT:0,life:0,touch:0,safe:0,shield:0,run:0,goals:0,saves:0,passes:0,rating:6,decision:0,burst:V(),jump:0}
  })
 }
 function kit(t){return clubs[cfg.club[t]].kits[cfg.kit[t]]}
@@ -208,38 +260,73 @@ function makeBall(){
  let geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(verts,3));geom.setAttribute('color',new T.Float32BufferAttribute(cols,3));geom.setAttribute('normal',new T.Float32BufferAttribute(verts,3));
  return new T.Mesh(geom,new T.MeshPhongMaterial({vertexColors:true,side:T.DoubleSide,shininess:16}))
 }
-// Perfiles biselados para los cuerpos, dorsales reunidos en una textura.
-function profile(){
- const path=[[-.31,-.5],[.31,-.5],[.5,-.29],[.5,.29],[.31,.5],[-.31,.5],[-.5,.29],[-.5,-.29]],v=[],ind=[];
- for(let [y,r] of [[-.5,.67],[-.37,.96],[.33,1],[.5,.73]])for(let [x,z] of path)v.push(x*r,y,z*r);
- for(let i=0;i<24;i++){let j=(i%8===7?i-7:i+1);ind.push(i,i+8,j,j,i+8,j+8)}
- for(let i=1;i<7;i++)ind.push(0,i,i+1,24,i+25,i+24);
+// Perfiles continuos para brazos, piernas y camiseta. Los modelos son genéricos.
+function profile(rings=[[-.5,.56],[-.37,.88],[-.06,1],[.30,.96],[.5,.68]],count=9){
+ const v=[],ind=[];
+ for(let [y,r] of rings)for(let j=0;j<count;j++){
+  let a=j*TAU/count;v.push(Math.sin(a)*.5*r,y,Math.cos(a)*.5*r)
+ }
+ for(let row=0;row<rings.length-1;row++)for(let j=0;j<count;j++){
+  let i=row*count+j,k=row*count+(j+1)%count;
+  ind.push(i,k,i+count,k,k+count,i+count)
+ }
+ const cap=(rings.length-1)*count;
+ for(let i=1;i<count-1;i++)ind.push(0,i+1,i,cap,cap+i,cap+i+1);
  let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setIndex(ind);g.computeVertexNormals();return g
 }
+function makePointer(t){
+ const group=new T.Group(),fill=t?0xff694b:0x24efff;
+ function chevron(c,scale,h,shift){
+  let path=new T.Shape();path.moveTo(0,-.69);path.lineTo(.57,.44);path.lineTo(0,.13);path.lineTo(-.57,.44);path.closePath();
+  const m=new T.Mesh(new T.ShapeGeometry(path),basic({color:c,side:T.DoubleSide,transparent:true,opacity:.97,depthWrite:false}));
+  m.rotation.x=-pi/2;m.scale.setScalar(scale);m.position.set(0,h,shift);m.renderOrder=h*100;group.add(m)
+ }
+ chevron(0x06112f,1.1,.068,1.94);chevron(fill,.84,.084,1.94);
+ let circle=new T.Mesh(new T.RingGeometry(.6,.685,40),basic({color:fill,transparent:true,opacity:.82,depthWrite:false,side:T.DoubleSide}));
+ circle.rotation.x=-pi/2;circle.position.y=.052;group.add(circle);scene.add(group);return group
+}
+const pointers=[makePointer(0),makePointer(1)];
+function updatePointer(t,p){
+ const arrow=pointers[t],c=commands[t],load=match?.load[t];
+ arrow.visible=markers[t].visible;
+ if(!arrow.visible)return;
+ let vector=c?.a?.lengthSq()>.023?c.a:load?.aim?.lengthSq()>.023?load.aim:p.face;
+ if(!ball.owner&&ball.target===p&&(ball.meet||c?.b[0]>.3))vector=meetPass(p,true);
+ if(load?.key===0&&c?.b[6]>.3)vector=p.face.clone().negate();
+ arrow.position.set(p.pos.x,0,p.pos.y);
+ arrow.rotation.y=Math.atan2(vector.x,vector.y);
+ let scale=clamp(410/innerHeight,.78,1.05);arrow.scale.set(scale,1,scale*(1+.23*(match?.charge[t]||0)))
+}
 const atlas=canvas(1024,1024),ink=atlas.getContext('2d');
-ink.font='900 154px Arial';ink.textAlign='center';ink.textBaseline='middle';ink.lineWidth=13;ink.strokeStyle='#091e39';ink.fillStyle='#ffffff';
-for(let i=0;i<18;i++){let x=(i%4+.5)*256,y=102+Math.floor(i/4)*204;ink.strokeText(i+1,x,y);ink.fillText(i+1,x,y)}
+ink.font='900 72px Arial';ink.textAlign='center';ink.textBaseline='middle';ink.lineWidth=13;ink.strokeStyle='#091e39';ink.fillStyle='#ffffff';
+for(let n=1;n<=99;n++){let x=(n%10+.5)*102.4,y=(Math.floor(n/10)+.5)*102.4;ink.lineWidth=7;ink.strokeText(n,x,y);ink.fillText(n,x,y)}
 let numbers=new T.BufferGeometry(),numPos=new T.BufferAttribute(new Float32Array(22*18),3),numUV=new T.BufferAttribute(new Float32Array(22*12),2),np=0,nv=new T.Vector3();
 numbers.setAttribute('position',numPos);numbers.setAttribute('uv',numUV);
 const decals=new T.Mesh(numbers,basic({map:texture(atlas),transparent:true,alphaTest:.18,depthWrite:false}));decals.frustumCulled=false;scene.add(decals);
-function number(n){
+function number(n,tilt){
  for(let i of [0,2,1,0,3,2]){
-  let u=+(i===1||i===2),v=+(i<2);nv.set((.5-u)*.42,.2+v*.34,-.221).applyMatrix4(root.matrix);
-  numPos.setXYZ(np,nv.x,nv.y,nv.z);numUV.setXY(np++,((n-1)%4+u)/4,1-(Math.floor((n-1)/4)+1-v)*204/1024)
+  let u=+(i===1||i===2),v=+(i<2);nv.set((.5-u)*.35,.174+v*.32,-.191+(.174+v*.32)*tilt).applyMatrix4(root.matrix);
+  numPos.setXYZ(np,nv.x,nv.y,nv.z);numUV.setXY(np++,(n%10+u)/10,1-(Math.floor(n/10)+1-v)/10)
  }
 }
 function audience(){
  let c=canvas(32,32),x=c.getContext('2d');x.fillStyle='#ffead0';x.beginPath();x.arc(16,8,5.5,0,TAU);x.fill();x.fillStyle='#ffffff';x.beginPath();x.ellipse(16,25,10,12,0,0,TAU);x.fill();x.fillStyle='#626977';x.fillRect(11,2,10,4);return texture(c)
 }
-const orb=makeBall(),bodies=instances(900,profile()),shadows=instances(26,new T.CircleGeometry(1,16),basic({transparent:true,opacity:.39,depthWrite:false})),markers=[0x33eaff,0xff7951].map(color=>new T.Mesh(new T.ConeGeometry(.31,.56,4),basic({color,depthTest:false})));
+const orb=makeBall(),bodies=instances(1250,profile()),shadows=instances(26,new T.CircleGeometry(1,16),basic({transparent:true,opacity:.39,depthWrite:false})),markers=[0x33eaff,0xff7951].map(color=>new T.Mesh(new T.ConeGeometry(.235,.39,4),basic({color,depthTest:false})));
 markers.forEach(m=>{m.rotation.z=pi;m.renderOrder=5});
 scene.add(orb,bodies,shadows,...markers);
 let ground,stands=[],crowds=[],particles=null,grass,grassMap,wear,wearTime=0;
 function pitchMap(s){
  grass=canvas(2048,1408);let x=grass.getContext('2d');x.scale(2048/120,1408/82);x.translate(60,41);
- x.fillStyle=['#398643','#20835c','#af7148','#286441','#dae5e8'][s];x.fillRect(-60,-41,120,82);
- for(let i=-9;i<9;i++){x.fillStyle=i%2?'#dfffaa15':'#00152a0b';x.fillRect(i*6.5625,-41,6.5625,82)}
- for(let i=0;i<84000;i++){x.fillStyle=i%2?'#f4ffe31c':'#081f221f';x.fillRect(noise()*60,noise()*41,.035+rand(.15),.05+rand(.18))}
+ x.fillStyle=['#407f39','#20835c','#af7148','#286441','#dae5e8'][s];x.fillRect(-60,-41,120,82);
+ for(let i=-9;i<9;i++){x.fillStyle=i%2?'#e2fa9918':'#001d260c';x.fillRect(i*6.5625,-41,6.5625,82)}
+ for(let i=-7;i<7;i++){x.fillStyle=i%2?'#eafd9d08':'#08272804';x.fillRect(-60,i*5.67,120,5.67)}
+ for(let i=0;i<2200;i++){x.fillStyle=i%2?'#eef6ac05':'#07211505';x.beginPath();x.ellipse(noise()*60,noise()*41,.24+rand(2.1),.18+rand(1.2),noise(),0,TAU);x.fill()}
+ // Grano fino del césped a resolución de textura.
+ const pixels=x.getImageData(0,0,grass.width,grass.height),rgb=pixels.data;
+ for(let i=0;i<rgb.length;i+=4){const n=(Math.random()+Math.random()-1)*(s===4?12:24);rgb[i]+=n*.9;rgb[i+1]+=n;rgb[i+2]+=n*.8}
+ x.putImageData(pixels,0,0);
+ let shade=x.createRadialGradient(0,0,4,0,0,64);shade.addColorStop(0,'#faffc70d');shade.addColorStop(1,'#071d3340');x.fillStyle=shade;x.fillRect(-60,-41,120,82);
  for(let i=0;i<1350;i++){x.fillStyle=s===4?'#769c9240':'#e0bb6928';x.fillRect((i%2?1:-1)*(51-rand(6)*rand()),noise()*rand(6),.21,.12)}
  x.lineWidth=.15;x.strokeStyle=x.fillStyle=s===4?'#c34b20':'#f7fff4';let circle=(a,b,r,start=0,end=TAU)=>{x.beginPath();x.arc(a,b,r,start,end);x.stroke()};
  x.strokeRect(-52.5,-34,105,68);x.beginPath();x.moveTo(0,-34);x.lineTo(0,34);x.stroke();circle(0,0,9.15);circle(0,0,.15);
@@ -265,6 +352,11 @@ function stadium(preview=false){
  const posts=instances(32);ground.add(posts);
  function floor(map,y,transparent=false){let mesh=new T.Mesh(new T.PlaneGeometry(120,82),basic({map,transparent,color:transparent?0xffffff:[0xffffff,0xffe3d0,0xd8e7ff][tm]}));mesh.rotation.x=-pi/2;mesh.position.y=y;ground.add(mesh)}
  floor(pitchMap(s),0);floor(grassMap,.009,true);
+ if(tm!==2&&s!==4){
+  const ctx=grass.getContext('2d');
+  ctx.fillStyle=tm===1?'#081e3840':'#09254429';
+  ctx.beginPath();ctx.moveTo(-60,-41);ctx.lineTo(60,-41);ctx.lineTo(60,-33);ctx.lineTo(-60,tm===1?-12:-23);ctx.closePath();ctx.fill()
+ }
  // El anillo exterior prolonga el suelo al retirar una grada cercana.
  const apron=new T.Mesh(new T.PlaneGeometry(280,240),basic({color:night?0x14283c:0x314d61}));
  apron.rotation.x=-pi/2;apron.position.y=-.025;ground.add(apron);
@@ -320,49 +412,103 @@ function stadium(preview=false){
  sync(posts);
  if(w===1||s===4){let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(seq(3800,()=>[noise()*60,rand(29),noise()*41]).flat(),3));particles=new T.Points(g,new T.PointsMaterial({color:0xffffff,size:s===4?.115:.065,transparent:true,opacity:.64}));ground.add(particles)}
 }
+// Proyección paralela sobre el césped. Las instancias comparten la pose del modelo visible.
+function projected(mesh){
+ const sh=new T.InstancedMesh(mesh.geometry,basic({color:0x081826,transparent:true,opacity:.26,side:T.DoubleSide,depthWrite:true,depthFunc:T.LessDepth}),mesh.instanceMatrix.count);
+ sh.instanceMatrix=mesh.instanceMatrix;sh.matrixAutoUpdate=false;sh.frustumCulled=false;sh.renderOrder=1;scene.add(sh);return sh
+}
+const heads=instances(270,new T.SphereGeometry(.5,12,9),new T.MeshPhongMaterial({shininess:5,specular:0x111111}));
+const shirts=instances(28,profile([[-.5,.85],[-.43,.91],[-.29,.83],[-.19,.86],[.15,1],[.34,1.06],[.44,.96],[.5,.63]],14));
+const casts=[bodies,heads,shirts].map(projected);scene.add(shirts,heads);
+function castPlayers(menu){
+ const a=[.53,1.05,.25][cfg.time],b=[-.32,-.52,-.16][cfg.time];
+ casts.forEach((mesh,i)=>{
+  mesh.visible=!menu;mesh.count=[bodies,heads,shirts][i].count;
+  mesh.matrix.set(1,a,0,0,0,0,0,.025,0,b,1,0,0,0,0,1);mesh.matrixWorldNeedsUpdate=true;
+  mesh.material.opacity=(cfg.weather===0?[.30,.34,.18][cfg.time]:.14)
+ })
+}
 function person(p,x,z,angle,step,speed,anim,f,side){
- const [shirt,trim]=p.slot===0?(p.t?['#fb49aa','#261743']:['#ffbe12','#20142c']):kit(p.t),skin=['#673c2b','#a25c40','#d18d62','#e9b385','#fed0aa'][p.skin],hair=['#281c1a','#4e2e1c','#191724','#d5a256'][p.hair];
- let swing=Math.sin(step)*Math.min(1,speed/5),arc=Math.sin(pi*f),slide=anim==='slide',dive=anim==='dive',flip=anim==='flip',head=anim==='head',kick=anim==='kick'||anim==='heel',lean=slide?-.99:flip?-TAU*f:.12*Math.min(1,speed/4);
- let elevation=(head?.65:flip?.96:dive?.23:0)*arc-(slide?.4:dive?.42:0)*arc;
- root.position.set(x,.96+elevation+Math.abs(swing)*.07,z);root.rotation.set(lean*(slide?arc:1),angle,dive?-side*1.45*arc:anim==='feint'?side*.42*arc:0,'YXZ');root.updateMatrix();
- const part=(x,y,z,w,h,d,c,rx=0,rz=0)=>put(bodies,x,y,z,w,h,d,c,rx,0,rz,root.matrix);
- number(p.num);part(0,.37,0,.63,.79,.42,shirt);part(0,.68,0,.68,.155,.438,trim);part(0,.8,0,.21,.21,.22,skin);part(0,1,0,.379,.45,.405,skin);part(0,1.17,-.02,.408,.192,.416,hair);part(0,1.071,-.126,.397,.253,.166,hair);
- part(0,.968,.2,.073,.082,.05,skin);part(0,.892,.17,.113,.018,.022,hair);
- for(let j of [-1,1]){part(j*.082,1.027,.195,.061,.028,.018,hair);part(j*.178,.994,-.014,.055,.095,.061,skin)}
- part(0,-.035,0,.57,.2,.39,trim);let pattern=cfg.club[p.t]%3;
- if(pattern===0)part(0,.365,0,.108,.65,.432,trim);else if(pattern===1)part(0,.42,0,.642,.15,.432,trim);else part(.015,.38,.2,.12,.74,.03,trim,0,-.62);
- part(-.145,.56,.213,.086,.099,.018,'#fff');
+ const [shirt,trim]=p.slot===0?(p.t?['#ff5d94','#44184e']:['#ffc714','#183339']):kit(p.t);
+ const skin=['#6b3d29','#985a37','#ba794f','#d69768','#eac09a'][p.skin],hair=['#231912','#422716','#131319','#956739'][p.hair],boots=['#172136','#f4edce','#f34c24','#d1ed33'][p.num%4];
+ const gait=Math.min(1,speed/5.6),arc=Math.sin(pi*f),slide=anim==='slide',dive=anim==='dive',flip=anim==='flip',head=anim==='head',kick=anim==='kick'||anim==='heel';
+ const swing=Math.sin(step)*gait,tilt=(.035+.17*gait)+(head?.24*arc:0);
+ const elevation=(head?.56:flip?.83:0)*arc-(slide?.61:dive?.52:0)*arc;
+ root.position.set(x,1.005+elevation-.042*gait*Math.cos(2*step),z);
+ root.rotation.set(slide?-1.13*arc:flip?-TAU*f:0,angle,dive?-side*1.44*arc:anim==='feint'?side*.49*arc:.042*swing,'YXZ');root.updateMatrix();
+ const part=(x,y,z,w,h,d,c,rx=0,rz=0,m=bodies)=>put(m,x,y,z,w,h,d,c,rx,0,rz,root.matrix);
+ const ballpart=(x,y,z,w,h,d,c,rx=0)=>part(x,y,z,w,h,d,c,rx,0,heads);
+ const pattern=cfg.kit[p.t]?0:[0,1,1,0,0,2,0,0,3,0,0,1,1,1,0,2,4,2,0,0,0,1,0,1,4,2][cfg.club[p.t]];
+ const shorts=p.slot===0?trim:cfg.kit[p.t]?trim:[0,4,6,8,14,15,19,20,25].includes(cfg.club[p.t])?shirt:trim;
+ const shoulder=.61*tilt;
+ part(0,.307,.30*tilt,.536,.68,.354,shirt,tilt,0,shirts);
+ part(0,.616,shoulder,.248,.085,.246,trim,tilt);
+ part(0,.68,shoulder,.173,.18,.178,skin,tilt);
+ const faceZ=shoulder+.038;
+ ballpart(0,.858,faceZ,.299,.365,.327,skin,-.06);
+ ballpart(0,.794,faceZ+.042,.25,.247,.257,skin);
+ ballpart(0,.964,faceZ-.021,.318,.184+p.hair*.016,.349,hair,-.15);
+ ballpart(0,.896,faceZ-.108,.301,.222,.18,hair);
+ part(0,.836,faceZ+.16,.05,.075,.057,skin,.16);
+ part(0,.771,faceZ+.159,.087,.014,.013,'#753c32');
+ if(p.hair===1)ballpart(0,.746,faceZ+.073,.221,.14,.195,hair);
  for(let j of [-1,1]){
-  let q=j*swing*.75;if(kick&&j>0)q+=(anim==='heel'?1.19:-1.4)*arc;
-  if(slide||flip)q=-arc*(j===1?1.5:.73);
-  if(anim==='cycle')q+=j*.9*arc;
-  let a=-.15-.36*Math.cos(q),b=-.36*Math.sin(q),k=q+Math.max(0,j*swing)*.8;
-  part(j*.156,-.15-.13*Math.cos(q),-.13*Math.sin(q),.269,.395,.322,trim,q);
-  part(j*.156,a,b,.195,.2,.24,skin,q);
-  part(j*.156,a-.18*Math.cos(k),b-.18*Math.sin(k),.186,.375,.221,shirt,k);part(j*.156,a-.085*Math.cos(k),b-.085*Math.sin(k),.193,.06,.227,trim,k);
-  part(j*.156,a-.365*Math.cos(k),b-.365*Math.sin(k)+.057,.2,.135,.35,p.num%2?'#151b32':'#efff54',k);
-  let u=(dive?-2.7*arc:-j*swing*.84);
-  part(j*.353,.568-.073*Math.cos(u),-.074*Math.sin(u),.212,.364,.258,shirt,u,j*.18);
-  part(j*(.402+arc*.05),.54-.36*Math.cos(u),-.36*Math.sin(u),.149,.418,.169,skin,u,j*.15);
-  part(j*(.433+arc*.07),.54-.562*Math.cos(u),-.562*Math.sin(u),.14,.184,.156,skin,u);
-  if(!p.slot)part(j*.45,.54-.58*Math.cos(u),-.58*Math.sin(u),.207,.23,.24,'#ecf9ff',u)
+  ballpart(.063*j,.878,faceZ+.145,.054,.024,.016,'#241911');
+  part(.066*j,.907,faceZ+.138,.069,.015,.027,hair,0,j*.09);
+  ballpart(j*.146,.849,faceZ-.004,.045,.085,.058,skin);
+  part(j*.218,.309,.31*tilt,.027,.536,.16,trim,tilt);
  }
- put(shadows,x+.11,.03,z,.54,.34,1,0x031826,-pi/2)
+ if(pattern===1)for(let j of [-1,0,1])part(j*.135,.301,.165+.3*tilt-Math.abs(j)*.029,.078,.61,.043,trim,tilt);
+ if(pattern===2)part(0,.376,.17+.375*tilt,.494,.153,.048,trim,tilt);
+ if(pattern===3)part(0,.32,.17+.32*tilt,.103,.626,.055,trim,tilt);
+ if(pattern===4)part(0,.329,.172+.32*tilt,.116,.68,.053,trim,tilt,-.59);
+ part(-.115,.478,.159+.48*tilt,.071,.078,.031,'#fff1a6',tilt);
+ number(p.num,tilt);
+ part(0,-.065,0,.483,.245,.342,shorts);
+ for(let j of [-1,1]){
+  const stride=j*swing;
+  let q=stride*.77-.16*gait-.09,knee=.16+gait*(.23+.92*Math.max(0,j*Math.cos(step)));
+  if(kick&&j===1){q+=(anim==='heel'?1.21:-1.49)*arc;knee*=1-arc}
+  if(slide||flip){q=-arc*(j===1?1.57:.83);knee=.11}
+  if(anim==='cycle')q+=j*.94*arc;
+  let k=q+knee;
+  const lx=j*.129+(anim==='cycle'?j*.134*arc:0),ky=-.052-.433*Math.cos(q),kz=-.433*Math.sin(q),ay=ky-.443*Math.cos(k),az=kz-.443*Math.sin(k);
+  part(lx,-.052-.167*Math.cos(q),-.167*Math.sin(q),.236,.365,.306,shorts,q,j*.04);
+  part(lx+j*.104,-.052-.162*Math.cos(q),-.162*Math.sin(q),.027,.302,.089,shirt,q);
+  part(lx,-.052-.362*Math.cos(q),-.362*Math.sin(q),.179,.225,.205,skin,q);
+  part(lx,ky,kz,.167,.154,.177,skin,k);
+  part(lx,ky-.237*Math.cos(k),kz-.237*Math.sin(k),.163,.453,.183,shirt,k);
+  part(lx,ky-.097*Math.cos(k),kz-.097*Math.sin(k),.175,.05,.199,trim,k);
+  part(lx,ay,az+.071,.16,.137,.341,boots,k*.55);
+  part(lx,ay-.052,az+.068,.164,.045,.34,'#151d2b',k*.55);
+  // Brazo, codo y antebrazo unidos en coordenadas locales.
+  let upper=-stride*.89+.17*gait,fore=upper-.24-.94*gait;
+  if(dive){upper=-2.78*arc;fore=upper-.2}
+  if(!p.slot&&ball.owner===p&&!replay){upper=-.39;fore=-1.79}
+  const sx=j*.275,ey=.554-.315*Math.cos(upper),ez=shoulder-.315*Math.sin(upper),ex=j*(.326+.047*gait);
+  part(sx+j*.017,.554-.084*Math.cos(upper),shoulder-.084*Math.sin(upper),.179,.31,.206,shirt,upper,j*.19);
+  part(sx+j*.038,.554-.198*Math.cos(upper),shoulder-.198*Math.sin(upper),.163,.052,.196,trim,upper,j*.16);
+  part(ex,ey+.04*Math.cos(upper),ez+.04*Math.sin(upper),.129,.18,.147,skin,upper);
+  part(ex,ey-.145*Math.cos(fore),ez-.145*Math.sin(fore),.12,.327,.138,skin,fore);
+  ballpart(ex,ey-.325*Math.cos(fore),ez-.325*Math.sin(fore),p.slot?.105:.17,p.slot?.154:.222,p.slot?.126:.187,p.slot?skin:'#e4efff',fore)
+ }
+ put(shadows,x,.034,z,.437,.266,1,0x0b241c,-pi/2)
 }
 const aim=new T.Vector3(),cameraRight=V(1,0),cameraUp=V(0,-1);
 let snap=true,hero=false;
 function render(dt){
  const menu=!match,sample=view==='replay'?rec[Math.min(rec.length-1,Math.floor(replay.at))]:null;
  let bx=sample?sample.b[0]:menu?0:ball.pos.x,bz=sample?sample.b[1]:menu?0:ball.pos.y,h=sample?sample.b[2]:menu?1.25:ball.h;
- bodies.count=0;shadows.count=0;np=0;
+ bodies.count=0;heads.count=0;shirts.count=0;shadows.count=0;np=0;
  if(!menu){
   if(sample){for(let q of sample.p)person(...q);orb.rotation.z-=dt*6}
   else for(let p of players)if(!p.red)person(...pose(p));
   if(!sample)orb.rotation.x+=ball.vel.y*dt*3,orb.rotation.z-=ball.vel.x*dt*3;
  }else{orb.rotation.y=clock*.24;orb.rotation.z=.26;orb.rotation.x=-.31}
- markers.forEach((m,t)=>{let p=selected[t];m.visible=!!(!menu&&!sample&&human(t)&&p&&!p.red);if(m.visible)m.position.set(p.pos.x,2.96+.085*Math.sin(clock*7),p.pos.y)});
+ markers.forEach((m,t)=>{let p=selected[t];m.visible=!!(!menu&&!sample&&human(t)&&p&&!p.red);if(m.visible)m.position.set(p.pos.x,2.57+.055*Math.sin(clock*6),p.pos.y)});
+ for(let t=0;t<2;t++)updatePointer(t,selected[t]);
  orb.scale.setScalar(menu?1.25:R);orb.position.set(bx,h,bz);
- put(shadows,bx,.038,bz,menu?1.46:.26,menu?1.11:.22,1,0x081028,-pi/2);sync(bodies);sync(shadows);numbers.setDrawRange(0,np);numPos.needsUpdate=numUV.needsUpdate=true;
+ put(shadows,bx,.038,bz,menu?1.46:.26,menu?1.11:.22,1,0x081028,-pi/2);sync(bodies);sync(shadows);sync(heads);sync(shirts);castPlayers(menu);numbers.setDrawRange(0,np);numPos.needsUpdate=numUV.needsUpdate=true;
  crowds.forEach((m,i)=>m.position.y=.12*Math.sin(clock*4+i));
  if(particles){let pos=particles.geometry.attributes.position;for(let j=0;j<pos.count;j++){let i=j*3;pos.array[i+1]-=dt*(cfg.surface===4?2:20);if(pos.array[i+1]<0)pos.array[i+1]=29;pos.array[i]=wrap(pos.array[i]+dt*2+60,120)-60}pos.needsUpdate=true}
  const cam=new T.Vector3(),tar=new T.Vector3();let k=clamp(1.65/camera.aspect,.95,1.63);
@@ -371,13 +517,13 @@ function render(dt){
  }else if(sample){let r=replay.zoom,cos=Math.cos(replay.tilt);cam.set(bx+Math.sin(replay.angle)*r*cos,h+r*Math.sin(replay.tilt),bz+Math.cos(replay.angle)*r*cos);tar.set(bx,h,bz)}
  else{
   let t=dead?.kind==='Penal'?dead.t:pen?.t;
-  let x=clamp(bx+clamp(ball.vel.x*.27,-4,4),-46,46),z=bz*(.88-.075*clamp((Math.abs(bz)-22)/12,0,1));
+  let x=clamp(bx+clamp(ball.vel.x*.235,-3.8,3.8),-46,46),z=bz*(.88-.075*clamp((Math.abs(bz)-22)/12,0,1));
   tar.set(x,Math.min(3,h*.45),z);
   if(t!=null){tar.set(47*dir(t),1,0);cam.set(31*dir(t),6.38,-3.2*dir(t))}
   else if(cfg.cam===2){tar.x=bx+dir(0)*4;cam.set(bx-dir(0)*24*k,16*k,bz*.86)}
-  else if(cfg.cam===3){let q=clamp(ball.vel.length()*.34,0,6);cam.set(x-x*.17,(14+q)*k,z+(19+q)*k)}
+  else if(cfg.cam===3){let q=clamp(ball.vel.length()*.27,0,7);cam.set(x-x*.17,(11.6+q)*k,z+(15+q)*k)}
   else if(cfg.cam===1)cam.set(x,24*k,z+28*k);
-  else cam.set(x-x*.21,20.5*k,z+25*k);
+  else cam.set(x-x*.21,18.45*k,z+22.75*k);
  }
  if(snap||menu||sample){camera.position.copy(cam);aim.copy(tar);snap=false}else{let f=1-Math.exp(-dt*6.8);camera.position.lerp(cam,f);aim.lerp(tar,f)}
  // Se retira por completo cada lateral que se interpone entre cámara y cancha.
@@ -397,7 +543,7 @@ const mobile=navigator.maxTouchPoints>0,dev=[mobile?'touch':'kbd','kbd2'],pads=n
 let manual=false,lastPads='',previous=[[],[]],commands=[],stickId=null;
 let reconnectSlot=-1;
 const activity=new Map(),waitingRelease=new Map();
-const connectedPads=new Map(),padProfiles=new Map(),menuState=new Map(),lostPads=new Map();
+const connectedPads=earlyPads,padProfiles=new Map(),menuState=new Map(),lostPads=new Map();
 let padFault='',lastInput='touch',lastMouse=null,activePad='',testerBack=null,testPad='',padFeedback='',padFeedbackUntil=0;
 const wantsPad=t=>human(t)&&dev[t]?.startsWith('p');
 function defaults(ids){
@@ -408,22 +554,32 @@ function defaults(ids){
 function notifyPad(e){
  const p=e.gamepad;if(!p)return;
  const d='p'+p.index;
- if(e.type==='gamepadconnected')connectedPads.set(d,p);
- else{connectedPads.delete(d);menuState.delete(d)}
+ if(e.type==='gamepaddisconnected'){menuState.delete(d);activity.delete(d)}
  scan()
 }
-addEventListener('gamepadconnected',notifyPad);
-addEventListener('gamepaddisconnected',notifyPad);
-addEventListener('pageshow',()=>{menuState.clear();scan()});
-addEventListener('focus',()=>{menuState.clear();scan()});
+acceptDevice=notifyPad;
+let wakeTimer=0;
+function wakePads(){
+ if(document.hidden)return;
+ menuState.clear();activity.clear();connectedPads.forEach((p,d)=>{if(p.connected===false)connectedPads.delete(d)});
+ scan();clearTimeout(wakeTimer);
+ if(fromHome&&!pads.size)wakeTimer=setTimeout(()=>{if(!document.hidden)scan()},300)
+}
+for(const ev of ['pageshow','focus','orientationchange'])addEventListener(ev,wakePads);
+document.addEventListener('visibilitychange',wakePads);
+if(fromHome){
+ addEventListener('touchend',()=>{if(!pads.size)scan()},{passive:true});
+ $('status').onclick=()=>{if(!pads.size&&view!=='test')$('padCheck').click()}
+}
 function padHint(){
+ if(fromHome)return 'Sin señal de mando · Ver opciones de Safari';
  return padFault||'Mando automático · Mueve el stick o pulsa ✕'
 }
 function checkPads(){
  let ids=[...pads.keys()];
  let label=ids.length?ids.map(d=>{let i=dev.indexOf(d);return (i>=0&&human(i)?'J'+(i+1)+' · ':'')+deviceName(d)}).join('  /  '):padHint();
  if($('status').textContent!==label)$('status').textContent=label;
- $('status').classList.toggle('ready',!!ids.length);
+ $('status').classList.toggle('ready',!!ids.length);$('status').classList.toggle('launch',fromHome&&!ids.length);
  $('padCheck').classList.toggle('ready',!!ids.length)
 }
 const press=k=>held.has(k)||taps.has(k)?1:0;
@@ -588,7 +744,7 @@ function takeControl(d){
  if(dev[1-slot]===d)dev[1-slot]=dev[slot];
  dev[slot]=d;previous[slot]=[];lostPads.delete(slot);
  if(mode!=='duo')manual=false;
- if(match){match.charge[slot]=0;match.buffer[slot]=0}
+ if(match){match.charge[slot]=0;match.buffer[slot]=0;match.load[slot]=null}
  updateInputDisplay();
  if(view==='play')say('J'+(slot+1)+' · '+deviceName(d),1.2)
 }
@@ -672,7 +828,11 @@ function tester(go,i=0){
   rows.push(action('Buscar mando',()=>{scan();tester(go)}));
   info='<h2>Esperando señal</h2><p><b>'+padHint()+'</b></p><p>Con el mando enlazado por Bluetooth, mueve el stick. Si aún no hay señal, pulsa ✕ una vez.</p><p>Si estás en una vista previa, abre la página completa de GitHub Pages.</p>'
  }
- rows.push(action('Volver',go));page('test','Señal en directo','Probar mando',rows,info,go,i)
+ if(fromHome&&!p){
+  info='<h2>Desde Inicio</h2><p>Mueve el stick o pulsa ✕. Si sigue sin aparecer el mando, abre la página en Safari.</p><a id="browserLink" rel="noopener external" target="_blank">Abrir en el navegador ↗</a><p>Para crear un acceso directo en Safari, elige Compartir → Agregar a inicio y desactiva «Abrir como app web».</p>'
+ }
+ rows.push(action('Volver',go));page('test','Señal en directo','Probar mando',rows,info,go,i);
+ if($('browserLink'))$('browserLink').href=location.href
 }
 let testOrigin='';
 $('padCheck').onclick=()=>{
@@ -771,7 +931,7 @@ function home(){
  mode='cpu';match=null;replay=null;league=cup=null;selected=[];clearInput();manual=false;
  lostPads.clear();defaults([...pads.keys()]);
  if(!hero){stadium(true);hero=true;snap=true}
- page('home','Fútbol de clubes   /   Edición 03','VÉLORA<i>11</i>',[...['Partido rápido','Dos jugadores','Copa Vélora','Liga de clubes','Práctica libre'].map((n,i)=>action(n,()=>{mode=['cpu','duo','cup','league','free'][i];setup()})),action('Controles',()=>help(home))],'',()=>{})
+ page('home','Fútbol de clubes   /   Edición 04','VÉLORA<i>11</i>',[...['Partido rápido','Dos jugadores','Copa Vélora','Liga de clubes','Práctica libre'].map((n,i)=>action(n,()=>{mode=['cpu','duo','cup','league','free'][i];setup()})),action('Controles',()=>help(home))],'',()=>{})
 }
 function clubCard(t){
  let c=clubs[cfg.club[t]],[a,b]=kit(t);
@@ -780,6 +940,7 @@ function clubCard(t){
 function versus(){return `<div class="across">${clubCard(0)}<b>VS</b>${clubCard(1)}</div>`}
 const modes={cpu:'Partido rápido',duo:'Dos jugadores',cup:'Copa Vélora',league:'Liga de clubes',free:'Práctica libre'};
 function setup(i=0){
+ shapes=[shape(0),shape(1)];
  let rows=[action(mode==='free'?'Entrenar':mode==='league'?'Iniciar liga':mode==='cup'?'Iniciar copa':'Jugar partido',begin)],comp=['cup','league'].includes(mode);
  if(mode==='duo')rows.push(action('Personalizar controles',()=>assign(false)));
  for(let t=0;t<(comp?1:2);t++){
@@ -792,8 +953,15 @@ function setup(i=0){
   if((k==='level'&&mode==='duo')||(k==='len'&&mode==='free'))continue;
   rows.push(option(n,a,()=>cfg[k],v=>cfg[k]=v,setup))
  }
- rows.push(action('Volver',home));
- page('config','Preparación',modes[mode],rows,(comp?'<div class="across">'+clubCard(0)+'<p>'+(mode==='cup'?'16 clubes<br>Eliminación directa<br>Prórroga y penales':'24 clubes<br>23 jornadas<br>Victoria · 3 puntos')+'</p></div>':versus())+`<p><b>${stadiums[cfg.stadium]}</b><br>${surfaces[cfg.surface]} · ${times[cfg.time]} · ${weather[cfg.weather]}</p><small>${mode==='free'?'Ataque libre frente al arquero':'Cámara '+cams[cfg.cam]+' · '+lengths[cfg.len]+' min'}</small>`,home,i)
+ rows.push(action('Ver plantillas',()=>lineupPage(0)),action('Volver',home));
+ page('config','Preparación',modes[mode],rows,(comp?'<div class="across">'+clubCard(0)+'<p>'+(mode==='cup'?'16 clubes<br>Eliminación directa<br>Prórroga y penales':names.length+' clubes<br>'+rounds+' jornadas<br>Victoria · 3 puntos')+'</p></div>':versus())+`<p><b>${stadiums[cfg.stadium]}</b><br>${surfaces[cfg.surface]} · ${times[cfg.time]} · ${weather[cfg.weather]}</p><small>${mode==='free'?'Ataque libre frente al arquero':'Cámara '+cams[cfg.cam]+' · '+lengths[cfg.len]+' min'}</small>`,home,i)
+}
+function lineupPage(t,group=0){
+ let list=roster(cfg.club[t],t),back=()=>setup();
+ let rows=[action('Titulares · 1 a 6',()=>lineupPage(t,0)),action('Titulares · 7 a 11',()=>lineupPage(t,1)),action('Suplentes',()=>lineupPage(t,2))];
+ if(!['cup','league'].includes(mode))rows.push(action('Cambiar equipo',()=>lineupPage(1-t)));
+ rows.push(action('Volver',back));
+ page('roster','Plantillas · Europa 2025/26 · América 2026',names[cfg.club[t]],rows,list.slice([0,6,11][group],[6,11,18][group]).map(p=>'<div class="across"><b>'+p.num+'</b><span>'+p.name+'</span><small>'+roleName(p)+'</small></div>').join(''),back,group)
 }
 function assign(inGame=false,i=null){
  const available=[...pads.keys(),'kbd','kbd2','touch'],rows=[];
@@ -811,9 +979,9 @@ function assign(inGame=false,i=null){
 }
 function help(go,i=0){
  let pages=[
- ['Ataque','Mover · Stick izquierdo o cruceta / WASD','✕ J · Pase raso. ○ K · Globo o centro en la banda. △ I · Pase al hueco.','□ L · Mantén para cargar el tiro y suelta. L2 + □ colocado. R1 + □ potente. Apunta con la dirección.','R1 Mayús · Correr. L2 P · Escudar y orientar el primer toque. L1 U · Cambiar.'],
+ ['Ataque','Mover · Stick izquierdo o cruceta / WASD','Mantén para cargar y suelta para pasar. ✕ J · Raso. ○ K · Aéreo o centro. △ I · Filtrado. Pulsa ✕ durante el pase para que el receptor vaya al balón.','□ L · Mantén para cargar el tiro y suelta. L2 + □ colocado. R1 + □ potente. Apunta con la dirección.','R1 Mayús · Correr. L2 P · Escudar y orientar el primer toque. L1 U · Cambiar.'],
  ['Regates','R2 O · Amague. R2 durante la carga cancela el disparo. L2 + ✕ · Tacón.','Stick derecho o flechas · Adelante para sombrero, atrás para bicicleta, lateral para croqueta. En táctil desliza R2.','Balón alto · Pulsa tiro antes de recibir para volea o cabezazo. R2 + tiro para chilena.'],
- ['Defensa','✕ J · Entrada. □ L · Barrida. ○ K · Carga de hombro. L1 U · Cambiar.','El portero sale, bloquea o despeja. Con el balón en las manos, elige pase corto o saque largo.','Penal · Apunta a los lados y carga el tiro. Para atajar, indica el lado antes del remate. En tiro libre, L2 y dirección dan efecto.'],
+ ['Defensa','✕ J · Presionar y entrar. El guardameta queda protegido mientras controla el balón. □ L · Barrida. ○ K · Carga de hombro. L1 U · Cambiar.','El portero sale, bloquea o despeja. Con el balón en las manos, elige pase corto o saque largo.','Penal · Apunta a los lados y carga el tiro. Para atajar, indica el lado antes del remate. En tiro libre, L2 y dirección dan efecto.'],
  ['Dos jugadores','Teclado 2 · Flechas para moverse y teclado numérico para las acciones.','1 pase · 2 centro · 3 tiro · 5 filtrado · 6 sprint · 4 cambiar · 8 regate · 7 proteger.','Pausa · Options, Intro o Esc. En repetición arrastra o gira con el stick derecho. Usa la rueda o los gatillos para acercar.']
  ];
  page('help','Manual  /  0'+(i+1),'Cómo jugar',[...pages.map((p,k)=>action(p[0],()=>help(go,k))),action('Volver',go)],'<h2>'+pages[i][0]+'</h2>'+pages[i].slice(1).map(s=>'<p>'+s+'</p>').join(''),go,i)
@@ -844,10 +1012,10 @@ function points(a,b,x,y){
 function simulated(a,b){return Math.floor(rand(2.8+(clubs[a].strength-clubs[b].strength)*.04)+rand(1.1))}
 function table(i=0){
  let rank=league.slice().sort((a,b)=>b.pts-a.pts||(b.gf-b.ga)-(a.gf-a.ga)||b.gf-a.gf||a.id-b.id),place=rank.findIndex(c=>c.id===cfg.club[0])+1;
- let rows=round<23?[action('Siguiente jornada',fixtures)]:[];
- for(let k=0;k<3;k++)rows.push(action('Puestos '+(k*8+1)+' – '+(k*8+8),()=>table(k)));
- rows.push(action('Menú principal',()=>round<23?confirmExit(()=>table(i)):home()));
- page('table','Liga · '+round+' / 23',round===23&&place===1?'¡Campeones!':'Posición '+place+'°',rows,'<small>Club · G / E / P · DG · Pts</small>'+rank.slice(8*i,8*i+8).map((c,j)=>`<div class="across"><span>${8*i+j+1} · ${c.id===cfg.club[0]?'<b>'+names[c.id]+'</b>':names[c.id]}</span><span>${c.w}/${c.d}/${c.l}　${c.gf-c.ga}　<b>${c.pts}</b></span></div>`).join(''),()=>round<23?confirmExit(()=>table(i)):home())
+ let rows=round<rounds?[action('Siguiente jornada',fixtures)]:[];
+ for(let k=0;k<Math.ceil(names.length/8);k++)rows.push(action('Puestos '+(k*8+1)+' – '+Math.min(names.length,k*8+8),()=>table(k)));
+ rows.push(action('Menú principal',()=>round<rounds?confirmExit(()=>table(i)):home()));
+ page('table','Liga · '+round+' / '+rounds,round===rounds&&place===1?'¡Campeones!':'Posición '+place+'°',rows,'<small>Club · G / E / P · DG · Pts</small>'+rank.slice(8*i,8*i+8).map((c,j)=>`<div class="across"><span>${8*i+j+1} · ${c.id===cfg.club[0]?'<b>'+names[c.id]+'</b>':names[c.id]}</span><span>${c.w}/${c.d}/${c.l}　${c.gf-c.ga}　<b>${c.pts}</b></span></div>`).join(''),()=>round<rounds?confirmExit(()=>table(i)):home())
 }
 function summary(){
  let total=stats[0].pos+stats[1].pos,n=total?Math.round(100*stats[0].pos/total):50;
@@ -857,7 +1025,7 @@ function summary(){
 function end(){
  whistle();let won=duel?duel.goals[0]>duel.goals[1]:score[0]>score[1],title=score[0]===score[1]&&!duel?'Empate':(mode==='duo'?'Gana J'+(won?1:2):won?'Victoria':'Derrota'),rows=[];
  if(league){
-  points(...cfg.club,...score);for(let j=1;j<12;j++){let a=opponents[j],b=opponents[23-j];points(a,b,simulated(a,b),simulated(b,a))}
+  points(...cfg.club,...score);for(let j=1;j<names.length/2;j++){let a=opponents[j],b=opponents[rounds-j];points(a,b,simulated(a,b),simulated(b,a))}
   opponents.splice(1,0,opponents.pop());round++;rows.push(action('Clasificación',()=>table()))
  }else if(cup){
   if(!won)title='Eliminados';else if(cup.length===2)title='¡Campeones!';else{
@@ -866,13 +1034,13 @@ function end(){
   }
  }else rows.push(action('Revancha',start));
  const leave=()=>league?table():cup&&won&&cup.length>2?confirmExit(()=>fixtures()):home();
- rows.push(action('Menú principal',()=>{if(league&&round<23)confirmExit(()=>table());else if(cup&&won&&cup.length>2)confirmExit(fixtures);else home()}));
+ rows.push(action('Menú principal',()=>{if(league&&round<rounds)confirmExit(()=>table());else if(cup&&won&&cup.length>2)confirmExit(fixtures);else home()}));
  page('result','Resultado final',title,rows,summary(),leave)
 }
 function confirmExit(cancel){page('leave','Salir de la sesión','¿Terminar?',[action('Seguir jugando',cancel),action('Salir al menú',home)],'<p>Al salir se pierde el progreso de esta sesión.</p>',cancel)}
 let pauseReplay=false;
 function pause(reason='',i=0){
- if(!match)return;if(view==='replay')pauseReplay=true;match.charge=[0,0];
+ if(!match)return;if(view==='replay')pauseReplay=true;match.charge=[0,0];match.load=[null,null];
  clearInput();let rows=[action('Continuar',resume),action('Tácticas y cambios',()=>tacticMenu(0)),option('Cámara',cams,()=>cfg.cam,v=>{cfg.cam=v;snap=true},k=>pause('',k)),action('Asignar controles',()=>assign(true)),action('Cómo jugar',()=>help(()=>pause()))];
  if(mode==='free')rows.push(action('Reiniciar ataque',()=>{practice();resume()}));
  rows.push(action('Abandonar',()=>confirmExit(()=>pause())));
@@ -892,7 +1060,7 @@ function tacticMenu(t,i=0,from=0,to=0){
  let next=k=>tacticMenu(t,k,from,to);
  if(mode==='duo')rows.push(option('Equipo',['Local','Visitante'],()=>t,v=>t=v,()=>tacticMenu(t)));
  rows.push(option('Esquema',forms,()=>cfg.form[t],v=>{cfg.form[t]=v;shapes[t]=shape(t)},next),option('Presión',['Baja','Media','Alta'],()=>tac.press,v=>tac.press=v,next),option('Línea',['Replegada','Normal','Adelantada'],()=>tac.line,v=>tac.line=v,next));
- let label=p=>p.num+' '+p.name.split(' ')[1]+' · '+roleName(p);
+ let label=p=>p.num+' '+p.label+' · '+roleName(p);
  if(choices.length&&subs.length&&match.changes[t]<5&&!duel){
   rows.push(option('Sale',choices.map(label),()=>from,v=>from=v,next),option('Entra',subs.map(label),()=>to,v=>to=v,next),
    action('Hacer cambio · '+(5-match.changes[t])+' disponibles',()=>{
@@ -905,14 +1073,14 @@ function tacticMenu(t,i=0,from=0,to=0){
  page('tactics',clubs[cfg.club[t]].name,'Estrategia',rows,info(choices[from])+info(subs[to])+'<small>El jugador con balón y el ejecutor de un saque no pueden salir.</small>',()=>pause(),i)
 }
 function start(){
- phase=elapsed=extra=loss=stamp=notice=0;pauseReplay=false;rec=[];duel=pen=adv=dead=replay=null;offside=[];score=[0,0];match={changes:[0,0],wind:V(noise(),noise()).multiplyScalar(cfg.weather===1?2.3:.48),hold:[0,0],charge:[0,0],buffer:[0,0],freeze:0};
+ phase=elapsed=extra=loss=stamp=notice=0;pauseReplay=false;rec=[];duel=pen=adv=dead=replay=null;offside=[];score=[0,0];match={load:[null,null],lastPlay:null,changes:[0,0],wind:V(noise(),noise()).multiplyScalar(cfg.weather===1?2.3:.48),hold:[0,0],charge:[0,0],buffer:[0,0],freeze:0};
  stats=seq(2,()=>({pos:0,passes:0,fouls:0,shots:0,saves:0}));shapes=[shape(0),shape(1)];teams=cfg.club.map((id,t)=>roster(id,t));players=teams.flat().filter(p=>p.slot>=0&&(mode!=='free'||!p.t||p.slot===0));
  ball={pos:V(),vel:V(),h:R,vy:0,spin:0,owner:null,last:null,lock:0,travel:0,target:null,sent:null,shot:false};
  tactics.forEach(q=>{q.press=q.line=1});selected=[null,null];hero=false;stadium();snap=true;clearInput();commands=[];screen('play');if(mode==='free')practice();else kickoff(0);updateHUD()
 }
 function say(text,d=2){notice=d;$('note').textContent=text;$('note').hidden=false}
 function resetBall(pos){
- ball.pos.copy(pos);ball.vel.set(0,0);ball.h=R;ball.vy=ball.spin=ball.lock=ball.travel=0;ball.owner=ball.target=ball.sent=null;ball.shot=false;adv=pen=null;offside=[];match.charge=[0,0];match.buffer=[0,0];match.hold=[0,0]
+ ball.pos.copy(pos);ball.vel.set(0,0);ball.h=R;ball.vy=ball.spin=ball.lock=ball.travel=0;ball.attack=null;ball.meet=false;ball.service=null;ball.owner=ball.target=ball.sent=null;ball.shot=false;adv=pen=null;offside=[];match.charge=[0,0];match.load=[null,null];match.buffer=[0,0];match.hold=[0,0]
 }
 function lineup(){
  for(let p of players){
@@ -959,7 +1127,29 @@ function advance(dt){
  let scale=90/lengths[cfg.len],limit=[45,90,105,120][phase]*60;elapsed+=dt*scale;
  if(dead)loss+=dt*scale;
  if(elapsed>=limit&&extra===0)extra=clamp(Math.ceil(loss/90),1,5);
- if(elapsed<limit+extra*60||pen||dead?.kind==='Penal')return;
+ if(elapsed<limit+extra*60)return;
+ // Una posesión peligrosa se conserva incluso si un defensor desvía o el arquero rechaza.
+ if(match.lastPlay===null){
+  const t=dead?.t??pen?.t??ball.owner?.t??ball.attack??ball.last?.t;
+  if(t!=null){
+   const d=dir(t),x=ball.pos.x*d,run=ball.vel.x*d;
+   const danger=dead?dead.kind==='Penal'||dead.kind==='Tiro libre'&&x>=21:
+      !!pen||ball.shot||x>=20||x>=6&&run>3.5||ball.target&&ball.target.pos.x*d>=22;
+   if(danger){
+    match.lastPlay=t;match.pending=dead;say('Última jugada · '+clubs[cfg.club[t]].code,1.55)
+   }
+  }
+ }
+ if(match.lastPlay!==null){
+  if(dead===match.pending&&dead)return;
+  if(dead?.t===match.lastPlay&&['Tiro libre','Penal'].includes(dead.kind)){match.pending=dead;return}
+  if(!dead&&(ball.owner?.t??ball.attack??match.lastPlay)===match.lastPlay)return
+ }
+ finishPeriod()
+}
+function finishPeriod(){
+ const limit=[45,90,105,120][phase]*60;
+ match.lastPlay=null;match.pending=null;match.load=[null,null];match.charge=[0,0];
  elapsed=limit;whistle();
  if(phase===0||phase===2||(phase===1&&cup&&score[0]===score[1])){
   let next=()=>{phase++;extra=loss=0;for(let p of players)p.energy=Math.min(1,p.energy+.15);screen('play');clearInput();commands=[];kickoff(phase%2)};
@@ -979,12 +1169,14 @@ function resolveDuel(ok){
 const nearest=(t,pos,except=null)=>by(outfield(t).filter(p=>p!==except),p=>dist(pos,p.pos)+p.stun*6)||gk(t);
 function select(p,time=.33){if(!p)return;selected[p.t]=p;match.hold[p.t]=time}
 function possess(p){
+ if(ball.owner&&ball.owner.slot===0&&ball.owner!==p)return false;
  if(offside.includes(p)){restart('Fuera de juego',1-p.t,p.pos.clone());return false}
  if(adv&&adv.t!==p.t){recall();return false}
  if(ball.sent&&ball.sent!==p&&ball.sent.t===p.t){ball.sent.rating+=.075;ball.sent.passes++}
  if(p.slot===0&&ball.shot&&ball.last?.t!==p.t){p.saves++;stats[p.t].saves++;p.rating+=.53;motion(p,'dive',.53,Math.sign(ball.pos.y-p.pos.y)||1);say('¡Atajada de '+p.name+'!');buzz(p.t)}
- ball.last=ball.owner=p;ball.vel.set(0,0);ball.vy=ball.spin=0;ball.h=R;ball.sent=ball.target=null;ball.shot=false;offside=[];
- p.touch=0;p.safe=.27;p.decision=.22+rand(.38);select(p);let c=commands[p.t];
+ if(ball.owner&&ball.owner!==p)cancelLoad(ball.owner.t);
+ ball.attack=p.t;ball.meet=false;ball.service=null;ball.last=ball.owner=p;ball.vel.set(0,0);ball.vy=ball.spin=0;ball.h=R;ball.sent=ball.target=null;ball.shot=false;offside=[];
+ p.touch=0;p.safe=p.slot?.27:10;p.decision=.22+rand(.38);select(p);let c=commands[p.t];
  if(human(p.t)&&c?.a.lengthSq()>.06){p.face.copy(c.a).normalize();p.vel.addScaledVector(p.face,c.b[6]>.3?.62:1.35)}
  return true
 }
@@ -993,18 +1185,20 @@ function snapshotOffside(p,kind){
  let d=dir(p.t),rivals=live(1-p.t).map(q=>q.pos.x*d).sort((a,b)=>b-a),line=Math.max(0,ball.pos.x*d,rivals[1]??52.5);
  offside=outfield(p.t).filter(q=>q!==p&&q.pos.x*d>line+.22)
 }
-function choosePass(p,aim,kind){
+function choosePass(p,aim,kind,power=.4){
  let d=dir(p.t),mates=outfield(p.t).filter(q=>q!==p),enemies=outfield(1-p.t);
  let a=aim.lengthSq()>.06?unit(aim):V(d,0);
  return by(mates,q=>{
   let v=sub(q.pos,p.pos),n=v.length(),align=v.normalize().dot(a),free=by(enemies,r=>dist(r.pos,q.pos)),gap=free?dist(free.pos,q.pos):10;
-  let cost=26*(1-align)+Math.abs(n-(kind===1?26:kind===3?19:12))*.48-Math.min(8,gap)*.79-(q.pos.x-p.pos.x)*d*(kind===3?.5:.1);
+  let reach=kind===1?10+power*40:kind===3?7+power*28:4+power*27;
+  let cost=34*(1-align)+Math.abs(n-reach)*.77-Math.min(8,gap)*.59-(q.pos.x-p.pos.x)*d*(kind===3?.42:.06);
+  if(kind===3&&q.pos.x*d<p.pos.x*d-1)cost+=9;
   if(!human(p.t))for(let e of enemies){let b=sub(e.pos,p.pos),proj=b.dot(v);if(proj>0&&proj<n&&Math.abs(v.cross(b))<1.6)cost+=7}
   return cost+(offside.includes(q)?38:0)
  })
 }
 function launch(p,v,speed,up,spin=0){
- ball.owner=null;ball.last=p;ball.vel.copy(v).normalize().multiplyScalar(speed);ball.vy=up;ball.spin=spin;ball.travel=0;ball.lock=.19;p.touch=0;p.safe=0;p.cd=.24;
+ ball.attack=p.t;ball.meet=false;ball.service=null;ball.owner=null;ball.last=p;ball.vel.copy(v).normalize().multiplyScalar(speed);ball.vy=up;ball.spin=spin;ball.travel=0;ball.lock=.19;p.touch=0;p.safe=0;p.cd=.24;
  if(!ball.h||ball.h<R)ball.h=R;
  tone(136,43,.12,.4,'triangle');tone(255,55,.055,.19);buzz(p.t,55)
 }
@@ -1012,8 +1206,8 @@ function kick(p,key,power=.35,aim=V(),mods=[],kind='',aerial=false){
  if(!p||p.red)return;
  let t=p.t,d=dir(t),z=ball.pos.y,accuracy=human(t)?1:[1.8,1.34,.96,.63][cfg.level],bend=mods[6]||0,strong=mods[5]>.3,penalty=kind==='Penal';
  if(kind==='Inicio')key=0;if(kind==='Meta'&&key===2)key=1;if(kind==='Banda')key=1;if(penalty)key=2;
- snapshotOffside(p,kind);let isShot=key===2;ball.shot=isShot;ball.target=null;ball.sent=null;match.charge[t]=match.buffer[t]=0;
- let a=aim.lengthSq()>.045?unit(aim):V(d,0);
+ snapshotOffside(p,kind);let isShot=key===2;ball.shot=isShot;ball.target=null;ball.sent=null;cancelLoad(t);match.buffer[t]=0;
+ let a=aim.lengthSq()>.025?unit(aim):p.face.clone();
  if(isShot){
   let delta=dist(ball.pos,goal(t)),placed=bend>.24,hard=strong||power>.72,angle=clamp(aim.y,-1,1);
   let err=(100-p.shot)*.029*accuracy*(placed?.58:1)*clamp(delta/22,.52,1.7);
@@ -1041,18 +1235,44 @@ function kick(p,key,power=.35,aim=V(),mods=[],kind='',aerial=false){
  }else{
   let heel=key===0&&bend>.3&&kind!=='Inicio',cross=key===1&&(kind==='Esquina'||(p.pos.x*d>24&&Math.abs(z)>13))&&kind!=='Banda';
   if(heel)a=p.face.clone().negate();
-  let q=cross?by(outfield(t).filter(u=>u!==p),u=>dist(u.pos,V(d*44,0))):choosePass(p,a,key);
-  if(kind==='Inicio')q=nearest(t,p.pos,p);
+  let far=Math.sign(z)*(8.5-18*power);
+  let q=cross?by(outfield(t).filter(u=>u!==p),u=>dist(u.pos,V(d*44,far))+(offside.includes(u)?18:0)):choosePass(p,a,key,power);
+  if(kind==='Inicio'&&power<.35)q=nearest(t,p.pos,p);
   if(!q)return;
-  let target=q.pos.clone().addScaledVector(q.vel,clamp(dist(p.pos,q.pos)/25,.12,.87));
-  if(key===3)target.addScaledVector(a,7.7);
-  target.x=clamp(target.x,-51,51);target.y=clamp(target.y,-33,33);
-  let vec=sub(target,ball.pos),n=Math.max(.7,vec.length()),lob=key===1,speed=clamp(10+n*.41,9,25.5),up=key===3?1.1:.28;
-  if(heel&&unit(vec).dot(a)<.25){vec=a;n=8;speed=11;q=null}
-  if(lob){let time=clamp(.67+n*.027,.76,2.14);speed=n/time*1.045;up=4.91*time+(cross?.68:0);
-   if(kind==='Banda'){ball.h=2;up-=1.35/time}}
-  vec.rotateAround(V(),noise()*(100-p.pass)*.0019*accuracy);
-  if(!heel)p.face.copy(vec).normalize();launch(p,vec,speed,up,lob?noise()*.046:0);ball.target=q;ball.sent=p;stats[t].passes++;
+  const lob=key===1,through=key===3;
+  let target=q.pos.clone().addScaledVector(q.vel,clamp(dist(p.pos,q.pos)/28,.09,.78));
+  if(through){
+   let forward=a.clone();
+   if(aim.lengthSq()<.03)forward.set(d,0);
+   target.addScaledVector(forward,2.3+11.5*power)
+  }
+  if(cross){
+   target.lerp(V(d*(43+power*3.2),far),.68);
+   if(Math.abs(aim.y)>.2)target.y+=aim.y*1.8
+  }
+  target.x=clamp(target.x,-51.5,51.5);target.y=clamp(target.y,-33.3,33.3);
+  let vec=sub(target,ball.pos),n=Math.max(.75,vec.length());
+  let friction=[3.7,3.2,4.3,2.47,5.4][cfg.surface]*(cfg.weather===1?.84:1);
+  let speed=clamp(Math.sqrt(2*friction*n+(6+12*power)**2)+(through?1.45:0),7,27);
+  let up=through?.42+1.1*power:.13+.17*power;
+  if(heel&&unit(vec).dot(a)<.25){vec=a;n=8;speed=7+8*power;q=null}
+  if(lob){
+   // La potencia alarga el envío, y un centro fuerte cruza más rápido el área.
+   let range=kind==='Banda'?6+power*24:cross?14+power*32:10+power*42;
+   let carry=clamp(n*.57+range*.43,3.4,kind==='Banda'?33:57);
+   let duration=clamp(.66+Math.sqrt(carry)*.185+(cross?.04:.1)-power*.18,.82,2.23);
+   if(kind==='Banda')ball.h=2;
+   let landing=cross?1.55:.5;
+   speed=carry/duration*(1+.018*duration);
+   up=4.905*duration+(landing-ball.h)/duration;
+   n=carry
+  }else if(!p.slot){ball.h=R;up=.38}
+  vec.rotateAround(V(),noise()*(100-p.pass)*.00145*accuracy);
+  if(!heel)p.face.copy(vec).normalize();
+  let curl=cross?Math.sign(z)*d*.11:lob?noise()*.032:0;
+  vec.rotateAround(V(),-curl*(n/speed)*.39);launch(p,vec,speed,up,curl);
+  ball.target=q;ball.sent=p;ball.service={power,kind:cross?'center':through?'through':lob?'long':'pass',start:ball.pos.clone()};
+  stats[t].passes++;
   motion(p,heel?'heel':kind==='Banda'?'head':'kick',.34);if(q)select(q,clamp(n/speed+.3,.5,2.5));
   if(cross||heel||key===3)say(cross?'¡Centro al área!':heel?'De tacón':'Pase al espacio',.95)
  }
@@ -1090,34 +1310,56 @@ function tackle(p,type){
  if(rand()<odds){q.stun=.32;p.rating+=.09;possess(p);tone(84,42,.11);buzz(q.t);if(slide)say('¡Barrida limpia!',.9)}
  else if(push){q.burst.copy(v).normalize().multiplyScalar(5);q.safe=.18}
 }
+// Carga compartida por mando, teclado y pantalla táctil.
+function cancelLoad(t){match.load[t]=null;match.charge[t]=0}
+function chargeAction(t,p,c,dt,stop){
+ let load=match.load[t];
+ if(load&&load.p!==p){cancelLoad(t);load=null}
+ if(!load){
+  let key=[2,1,3,0].find(k=>c.down[k]);if(key===undefined)return;
+  if(stop&&dead.kind==='Penal')key=2;
+  load=match.load[t]={p,key,aim:c.a.clone(),sec:0,mods:c.b.slice()}
+ }
+ if(c.a.lengthSq()>.026)load.aim.copy(c.a);
+ const key=load.key,held=c.b[key]>.25;
+ if(held)load.sec+=dt;
+ const power=clamp(load.sec/[.66,.9,.79,.76][key],0,1);
+ match.charge[t]=power;
+ if(held&&power<1)return;
+ let mods=c.b.slice();for(let k of [5,6,7])mods[k]=Math.max(mods[k],load.mods[k]);
+ const args=[key,Math.max(key===2?.15:.075,power),load.aim.clone(),mods];
+ cancelLoad(t);
+ if(stop)dead.queued=args;else kick(p,...args)
+}
 function control(t,dt){
  const c=commands[t];if(!c||!human(t))return;
- let {a,b,down,up}=c,p=selected[t];
+ let {a,b,down}=c,p=selected[t];
  if(dead){
-  if(dead.t!==t){if(dead.kind==='Penal'&&Math.abs(a.y)>.2)dead.dive=Math.sign(a.y);return}
-  if(down[0]||down[1]||down[3])dead.queued=[down[1]?1:down[3]?3:0,.3,a.clone(),b];
-  if(b[2]>.25)match.charge[t]=Math.min(1,match.charge[t]+dt*1.2);
-  if(up[2]||match.charge[t]>=1)dead.queued=[2,Math.max(.21,match.charge[t]),a.clone(),b];return
+  if(dead.t!==t){cancelLoad(t);if(dead.kind==='Penal'&&Math.abs(a.y)>.2)dead.dive=Math.sign(a.y);return}
+  if(!dead.queued)chargeAction(t,dead.p,c,dt,true);
+  return
  }
  if(!p||pen)return;
  if(down[4]&&ball.owner!==p){
   let others=outfield(t).filter(x=>x!==p);let q=by(others,x=>dist(x.pos,ball.pos)-unit(sub(x.pos,p.pos)).dot(a)*12);select(q,2.2);p=selected[t]
  }
  if(p===ball.owner){
-  p.shield=b[6];if(down[7]||down[17]){match.charge[t]=0;skill(p,down[17]?c.r:V());return}
-  if(down[0]||down[1]||down[3]){kick(p,down[0]?0:down[1]?1:3,.35,a,b);return}
-  if(b[2]>.25)match.charge[t]=Math.min(1,match.charge[t]+dt*1.28);
-  if((up[2]&&match.charge[t]>0)||match.charge[t]>=1)kick(p,2,Math.max(.15,match.charge[t]),a,b)
+  p.shield=b[6];
+  if((down[7]||down[17])&&p.slot){cancelLoad(t);skill(p,down[17]?c.r:V());return}
+  chargeAction(t,p,c,dt,false)
  }else{
-  match.charge[t]=0;
-  if(ball.owner){if(down[0]||down[1]||down[2])tackle(p,down[0]?0:down[2]?2:1)}
-  else if(down[2])match.buffer[t]=.5
+  cancelLoad(t);
+  if(ball.owner){if(ball.owner.slot&&ball.owner.t!==t&&(down[0]||down[1]||down[2]))tackle(p,down[0]?0:down[2]?2:1)}
+  else{
+   if(down[0]&&ball.target?.t===t){select(ball.target,1.5);ball.meet=true}
+   if(down[2])match.buffer[t]=.5
+  }
  }
 }
 function setPiece(dt){
  const r=dead;r.time+=dt;
  if(r.kind==='Penal'&&r.time<.8)r.p.pos.copy(ball.pos).addScaledVector(r.p.face,-1.76+.46*r.time);
- if((!human(r.t)&&r.time>=r.auto)||r.time>7){
+ if((!human(r.t)&&r.time>=r.auto)||(r.time>7&&!match.load[r.t]&&!r.queued)){
   let d=dir(r.t),k=r.kind,shoot=k==='Penal'||(k==='Tiro libre'&&dist(r.p.pos,goal(r.t))<28);
   r.queued=[shoot?2:['Esquina','Meta','Banda'].includes(k)?1:0,.36+rand(.39),V(d,noise()*1.2),[0,0,0,0,0,0,k==='Tiro libre'?1:0]]
  }
@@ -1138,7 +1380,7 @@ function think(p,chase,second,dt){
   let x=exit?ball.pos.x:-d*(51.2-clamp((ball.pos.x*d+50)*.105,0,5.5)),z=exit?ball.pos.y:clamp(ball.pos.y*.32,-2.83,2.83);
   if(ball.shot&&ball.vel.x*d<-1&&ball.pos.x*d<-26){
    let time=(p.pos.x-ball.pos.x)/ball.vel.x;
-   let react=.185+level*.022+(p.keep-75)*.0009;
+   let react=.153+level*.021+(p.keep-75)*.00075;
    z=clamp(ball.pos.y*.13,-1.75,1.75);
    if(time>=0&&time<react)z=clamp(ball.pos.y+ball.vel.y*time,-3.6,3.6);
    if(time>0&&time<react&&Math.abs(z-p.pos.y)>.62&&p.cd<=0){
@@ -1146,6 +1388,9 @@ function think(p,chase,second,dt){
    }
   }
   return [aimAt(V(x,z)),exit||ball.shot]
+ }
+ if(q&&q.slot===0&&q.t!==t&&dist(q.pos,p.pos)<6.5){
+  return [aimAt(p.pos.clone().add(sub(p.pos,q.pos).normalize().multiplyScalar(4))),false]
  }
  if(p===q){
   let distance=dist(p.pos,goal(t)),op=nearest(1-t,p.pos),near=dist(op.pos,p.pos),toward=unit(sub(goal(t),p.pos)),wide=Math.abs(p.pos.y)>16&&p.pos.x*d>29;
@@ -1190,6 +1435,19 @@ function think(p,chase,second,dt){
  let target=V(d*clamp(x,-47,48),clamp(z*.86+ball.pos.y*.23,-31,31));
  return [aimAt(target),dist(p.pos,target)>12]
 }
+// Correr al punto de encuentro, teniendo en cuenta caída y avance del balón.
+function meetPass(p,force){
+ let gap=dist(ball.pos,p.pos),v=ball.vel.length();
+ let dt=clamp(gap/(v+(force?10:6)),0,1.24);
+ if(ball.h>1.3||ball.vy>2){
+  let drop=(ball.vy+Math.sqrt(Math.max(0,ball.vy*ball.vy+19.62*(ball.h-1.45))))/9.81;
+  dt=clamp(drop,.04,2.5)
+ }else if(force)dt=Math.min(.22,dt*.56);
+ let spot=ball.pos.clone().addScaledVector(ball.vel,dt);
+ if(ball.spin)spot.sub(ball.pos).rotateAround(V(),ball.spin*dt*.4).add(ball.pos);
+ spot.x=clamp(spot.x,-52,52);spot.y=clamp(spot.y,-33.7,33.7);
+ return sub(spot,p.pos).clampLength(0,1)
+}
 function move(dt){
  let q=ball.owner,lead=ball.pos.clone().addScaledVector(ball.vel,.32);
  let chase=[0,1].map(t=>nearest(t,lead)),second=chase.map((p,t)=>nearest(t,lead,p));
@@ -1207,14 +1465,26 @@ function move(dt){
   }else if(p.stun<=0){
    if(controlled){
     v.copy(c.a);sprint=c.b[5]>.3||(dev[t]==='touch'&&v.length()>.97);
-    if(!p.slot&&ball.owner===p&&p.touch>4)kick(p,1,.5,V(dir(t),0));
-    if(ball.target===p&&v.length()<.12&&dist(p.pos,ball.pos)>1.2)v.copy(sub(lead,p.pos)).clampLength(0,1);
-    if(p!==ball.owner&&ball.owner&&ball.owner.t!==t&&c.b[0]>.3&&p.cd<=0&&dist(p.pos,ball.owner.pos)<1.58)tackle(p,0)
-   }else [v,sprint]=think(p,chase[t],second[t],dt)
+    if(!p.slot&&ball.owner===p&&p.touch>5.5&&!match.load[t])kick(p,1,.5,V(dir(t),0));
+    if(!ball.owner&&ball.target===p){
+     let follow=ball.meet||c.b[0]>.25;
+     if(follow||v.length()<.14){v.copy(meetPass(p,follow));sprint=follow||dist(p.pos,ball.pos)>6}
+    }
+    if(!ball.owner&&ball.target?.t!==t&&c.b[0]>.3){v.copy(meetPass(p,true));sprint=true}
+    if(ball.owner?.t!==t&&ball.owner?.slot&&c.b[0]>.3){
+     v.copy(sub(ball.owner.pos,p.pos)).clampLength(0,1);sprint=true
+    }
+    if(p!==ball.owner&&ball.owner?.slot&&ball.owner.t!==t&&c.b[0]>.3&&p.cd<=0&&dist(p.pos,ball.owner.pos)<1.58)tackle(p,0)
+   }else if(!ball.owner&&ball.target===p){v=meetPass(p,false);sprint=true}
+   else [v,sprint]=think(p,chase[t],second[t],dt)
   }
   if(dead)return;
   let speed=(4.65+p.speed*.015)*(sprint?1.41:1)*(.69+.31*p.energy)*(controlled||human(t)?1:.86+cfg.level*.057);
-  if(ball.owner===p)speed*=.94-p.shield*.39;
+  if(ball.owner===p){
+   speed*=.94-p.shield*.39;
+   if(match.load[t])speed*=.77;
+   if(!p.slot)speed*=.67
+  }
   if(!p.slot)speed*=.86;if(cfg.surface===4)speed*=.93;
   if(sprint&&v.lengthSq()>.2)p.energy=Math.max(.14,p.energy-dt*(.0092-p.body*.000052));else p.energy=Math.min(1,p.energy+dt*.0042);
   let acc=(cfg.surface===3?15:cfg.surface===4?13:24)+p.drib*.06;
@@ -1228,6 +1498,18 @@ function move(dt){
  }
  for(let j=0;j<players.length;j++)for(let k=j+1;k<players.length;k++){
   let a=players[j],b=players[k];if(a.red||b.red)continue;let n=a.pos.distanceToSquared(b.pos);
+  let keeper=ball.owner?.slot===0?ball.owner:null;
+  if(keeper&&(keeper===a||keeper===b)&&a.t!==b.t){
+   let rival=keeper===a?b:a;
+   if(n<4.84){
+    const push=sub(rival.pos,keeper.pos);
+    if(push.lengthSq()<.0001)push.set(dir(keeper.t),0);
+    push.normalize();rival.pos.copy(keeper.pos).addScaledVector(push,2.2);
+    rival.vel.addScaledVector(push,-Math.min(0,rival.vel.dot(push)));
+    rival.pos.x=clamp(rival.pos.x,-52.3,52.3);rival.pos.y=clamp(rival.pos.y,-33.8,33.8)
+   }
+   continue
+  }
   if(n<.64){let v=sub(a.pos,b.pos);if(n<.0001)v.set(.01,0);v.setLength((.8-Math.sqrt(n))*.48);a.pos.add(v);b.pos.sub(v)}
  }
 }
@@ -1236,6 +1518,7 @@ function contacts(){
  let pos=ball.pos,speed=ball.vel.length(),candidates=[];
  for(let p of players){
   if(p.red||p.stun>0||(p===ball.last&&ball.lock>0))continue;
+  if(ball.sent?.slot===0&&p.t!==ball.sent.t&&ball.travel<.22&&dist(p.pos,ball.sent.pos)<3.7)continue;
   let n=dist(p.pos,pos),keeper=!p.slot&&p.pos.x*dir(p.t)<-35&&Math.abs(p.pos.y)<20,reach=keeper?(p.anim==='dive'?1.03+.24*Math.sin(pi*p.animT/p.life):.77)+p.keep*.0016:1.04;
   if(n>reach+.15)continue;
   let airborne=ball.h>.67&&ball.h<2.49;
@@ -1297,7 +1580,9 @@ function physics(dt){
  if(p){
   let offset=(p.shield>.12?.38:.58)+p.vel.length()*.042;
   let dest=p.pos.clone().addScaledVector(p.face,offset);
-  if(!p.slot&&p.touch<3&&p.pos.x*dir(p.t)<-36&&Math.abs(p.pos.y)<20){b.h=1.15;dest.x=clamp(dest.x,-52.15,52.15)}else b.h=R+.04*Math.abs(Math.sin(p.run));
+  if(!p.slot&&p.pos.x*dir(p.t)<-36&&Math.abs(p.pos.y)<20){
+   b.h=1.19;dest.copy(p.pos).addScaledVector(p.face,.32);dest.x=clamp(dest.x,-52.15,52.15)
+  }else b.h=R+.04*Math.abs(Math.sin(p.run));
   b.pos.lerp(dest,Math.min(1,dt*19));b.vel.copy(p.vel);
   if(boundary(prev,ph))return;
   if(p.slot&&p.safe<=0){
@@ -1345,7 +1630,9 @@ function replayStep(dt){
 }
 function finishReplay(){
  if(!replay)return;let t=replay.t;replay=null;rec=[];screen('play');clearInput();commands=[];snap=true;
- if(mode==='free')practice();else kickoff(1-t)
+ if(mode==='free')practice();
+ else if(match.lastPlay!==null||elapsed>=[45,90,105,120][phase]*60+extra*60&&extra>0)finishPeriod();
+ else kickoff(1-t)
 }
 function tick(dt,first){
  if(match.freeze>0){match.freeze-=dt;if(match.freeze<=0)match.after();return}
@@ -1367,12 +1654,19 @@ function updateHUD(){
  }
  for(let t=0;t<2;t++){
   let el=$(t?'meter2':'meter'),p=selected[t];el.hidden=!p||!human(t);
-  if(!el.hidden){let name=(cfg.cam===2?(t?'▼ ':'▲ '):dir(t)>0?'▶ ':'◀ ')+p.num+' '+p.name.split(' ')[1]+(p.yellow?' 🟨':'');
+  if(!el.hidden){let name=(cfg.cam===2?(t?'▼ ':'▲ '):dir(t)>0?'▶ ':'◀ ')+p.num+' '+p.label+(p.yellow?' 🟨':'');
    if(el.dataset.n!==name){el.dataset.n=name;el.innerHTML=name+'<i></i>'}
    el.lastElementChild.style.width=p.energy*100+'%';el.lastElementChild.style.background=p.energy<.33?'#ff782e':'#bcf647'
   }
  }
- let power=Math.max(...match.charge);$('power').hidden=!power;$('power').firstElementChild.style.width=power*100+'%';
+ let power=Math.max(...match.charge),idx=match.charge[1]>match.charge[0]?1:0;
+ let meter=$('power'),load=match.load[idx];meter.hidden=!power||!load;
+ if(load&&power){
+  const center=load.key===1&&(dead?.kind==='Esquina'||(load.p.pos.x*dir(idx)>24&&Math.abs(ball.pos.y)>13));
+  meter.firstElementChild.textContent=(center?'Centro':['Pase','Pase largo','Tiro','Filtrado'][load.key])+' '+Math.round(power*100)+'%';
+  meter.lastElementChild.style.width=power*100+'%';
+  meter.lastElementChild.style.background=power<.55?'#b6ff3a':power<.82?'#ffdb45':'#ff7c44'
+ }
  if(notice<=0)$('note').hidden=true;
  let x=radar;x.clearRect(0,0,270,172);x.save();x.translate(135,86);x.scale(2.5,2.45);x.strokeStyle='#faffff99';x.lineWidth=.55;
  x.beginPath();x.moveTo(0,-34);x.lineTo(0,34);x.stroke();x.beginPath();x.arc(0,0,9.15,0,TAU);x.stroke();
